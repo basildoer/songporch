@@ -11,7 +11,13 @@
  * when a reliable official page is discoverable: a link on the venue
  * event page, a MusicBrainz official-homepage/Bandcamp URL relation,
  * or a Wikipedia external link — never a guessed domain, never an
- * aggregator; social only when it is the act's sole official presence.
+ * aggregator. Social profiles (Instagram/Facebook/YouTube) are the
+ * fallback when no official site/Bandcamp turns up, discovered via
+ * MusicBrainz URL relations, Wikipedia external links, venue-page
+ * outbound links, or outbound links on the act's own verified
+ * site/Bandcamp page — always identity-checked (slug/name match or
+ * a trusted relation on the strictly matched artist), never a
+ * guessed handle. Preference: official site > Bandcamp > social.
  * Always stored with its source URL. Never invented: a wrong band's bio
  * is worse than none, so ambiguous matches are rejected and recorded.
  * Genre is never auto-filled from these sources (venue-stated rule).
@@ -28,7 +34,12 @@ const NEGATIVE_CACHE_DAYS = 30;
 // v3 (Dec 12 2026): band-website link (actUrl) discovery + act-site
 // bio as last-resort fill — negative cache entries from older
 // versions are re-checked so empty acts get the new source.
-export const DESCRIPTION_EXTRACTOR_VERSION = 3;
+// v4 (Dec 12 2026): expanded band social-link discovery (MusicBrainz
+// social URL relations by host, Wikipedia extlink socials, venue-page
+// outbound socials with slug-variant identity, outbound socials from
+// the act's own verified site/Bandcamp) — actUrl negatives from
+// older versions are re-checked once.
+export const DESCRIPTION_EXTRACTOR_VERSION = 4;
 
 export function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -455,7 +466,7 @@ const NOT_ACT_SITE_HOSTS = [
   "genius.com", "allmusic.com", "google.com", "share.google",
   "linktr.ee", "lnk.to", "bit.ly", "squarespace.com", "wix.com",
   "salesforce-sites.com", "salesforce.com", "donorbox.org", "gofundme.com",
-  "patreon.com", "ko-fi.com", "merchbar.com", "shopify.com",
+  "patreon.com", "ko-fi.com", "merchbar.com", "shopify.com", "myshopify.com",
   "wordpress.com", "bandcamp.com", // bare bandcamp.com only; artist subdomains pass below
 ];
 
@@ -486,7 +497,7 @@ export function isActSiteUrl(rawUrl, act, { linkText = "", trusted = false } = {
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
   // Donate/ticket/checkout pages are not the band's website, even
   // when a venue page links them with the act's name.
-  if (/\/(donate|donation|tickets?|checkout|cart|subscribe|membership|box-office)(\/|$|\.)/i.test(u.pathname)) return false;
+  if (/\/(donate|donation|tickets?|checkout|cart|subscribe|membership|box-office|login|signin|sign-in|account|portal|admin)(\/|$|\.)/i.test(u.pathname)) return false;
   if (/guild/.test(host)) return false; // support guilds are not the act
   if (host.endsWith(".bandcamp.com")) {
     return hostMatchesAct(host, act) || trusted;
@@ -502,36 +513,108 @@ export function isActSiteUrl(rawUrl, act, { linkText = "", trusted = false } = {
 const SOCIAL_HOSTS = ["facebook.com", "instagram.com", "youtube.com", "youtu.be", "tiktok.com", "twitter.com", "x.com"];
 
 /**
- * Social profile as the act's only official presence. Strict: the
- * profile path must contain the act slug, the venue-page link text
- * must name the act / say official, or the discovery must be trusted
- * (MusicBrainz social-network relation on the matched artist).
+ * Act-slug variants for handle identity checks: handles commonly
+ * drop a leading "the" / trailing "band" or append "music"/"official"
+ * ("John Keck Band" -> @johnkeckmusic, "Cosmic Collective" ->
+ * @cosmiccollectivemusic). The core variant must still be the act's
+ * distinctive name, never a generic fragment.
  */
-export function isSocialActUrl(rawUrl, act, { linkText = "", trusted = false } = {}) {
+function actSlugVariants(act) {
+  const tokens = normalizeActName(actCandidates(act)[0] || act).split(" ").filter(Boolean);
+  const variants = new Set();
+  const add = (toks) => {
+    const slug = toks.join("");
+    if (slug.length >= 4) variants.add(slug);
+  };
+  add(tokens);
+  const noThe = tokens[0] === "the" ? tokens.slice(1) : tokens;
+  add(noThe);
+  const core = noThe.filter((t, i) =>
+    !(i === noThe.length - 1 && ["band", "music", "official"].includes(t)));
+  add(core);
+  // First+last token for long names ("Guardians of the Jukebox" ->
+  // guardiansjukebox) only when both tokens are distinctive.
+  if (core.length >= 3 && core[0].length >= 4 && core[core.length - 1].length >= 4) {
+    add([core[0], core[core.length - 1]]);
+  }
+  return [...variants];
+}
+
+/**
+ * Social profile as the act's only official presence. Strict: the
+ * profile path must contain an act-slug variant, or the discovery
+ * must be trusted (MusicBrainz URL relation on the strictly matched
+ * artist, or an outbound link on the act's own identity-verified
+ * site/Bandcamp page). Link text alone never qualifies — venue
+ * pages link their own socials with act-sounding text.
+ */
+export function isSocialActUrl(rawUrl, act, { trusted = false } = {}) {
   let u;
   try { u = new URL(rawUrl); } catch { return false; }
   if (!/^https?:$/.test(u.protocol)) return false;
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
   if (!SOCIAL_HOSTS.some((h) => host === h || host.endsWith("." + h))) return false;
-  // Share/intent/login URLs are not profiles.
-  if (/\/(share|sharer|intent|login|dialog|watch|reel|p|stories)(\/|$)/i.test(u.pathname)) return false;
+  // Share/intent/login/content URLs are not profiles.
+  if (/\/(share|sharer|intent|login|dialog|watch|shorts|results|playlist|reel|reels|p|stories|explore|accounts|direct|events|groups|hashtag|search)(\/|$)/i.test(u.pathname)) return false;
+  // Facebook content URLs (/<handle>/posts/<id>) carry the handle
+  // identity; canonicalActSiteUrl strips them to the profile root.
+  if (/\/(posts|videos|photos)(\/|$)/i.test(u.pathname) &&
+      !/^\/[^/]+\/(posts|videos|photos)\//i.test(u.pathname)) return false;
+  if (/^\/profile\.php$/i.test(u.pathname) && !trusted) return false; // bare numeric ID: no identity to check
+  if (host.endsWith("youtube.com") && !/^\/(@|channel\/|c\/|user\/)/i.test(u.pathname)) return false;
   if (trusted) return true;
-  // Slug-in-path only: venue pages link their own socials with
-  // act/official-sounding text, which produced wrong band links.
-  const slug = actSlug(act);
   const pathNorm = u.pathname.toLowerCase().replace(/[^a-z0-9]/g, "");
-  return slug.length >= 4 && pathNorm.includes(slug);
+  return actSlugVariants(act).some((slug) => pathNorm.includes(slug));
+}
+
+/** Platform preference when several socials qualify: Instagram is
+ * where small local acts actually post; then Facebook, then YouTube. */
+export function socialRank(rawUrl) {
+  const host = (() => { try { return new URL(rawUrl).hostname.toLowerCase(); } catch { return ""; } })();
+  if (host.includes("instagram.")) return 0;
+  if (host.includes("facebook.")) return 1;
+  if (host.includes("youtube.") || host.includes("youtu.be")) return 2;
+  return 3;
+}
+
+/**
+ * Outbound social-profile links on the act's own page (official
+ * site or Bandcamp artist page). The caller must have identity-
+ * verified the page first; even then, slug-matching handles rank
+ * ahead of non-matching ones, and share/content URLs never qualify.
+ */
+export function extractSocialLinksFromActPage(html, act, baseUrl) {
+  if (!html) return [];
+  const out = [];
+  const seen = new Set();
+  for (const m of html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>/gi)) {
+    let abs;
+    try { abs = new URL(decodeEntities(m[1]), baseUrl).toString(); } catch { continue; }
+    const canon = canonicalActSiteUrl(abs);
+    if (seen.has(canon)) continue;
+    if (!isSocialActUrl(abs, act, { trusted: true })) continue;
+    seen.add(canon);
+    out.push({ url: canon, slugMatch: isSocialActUrl(abs, act) });
+  }
+  return out
+    .sort((a, b) => (b.slugMatch - a.slugMatch) || (socialRank(a.url) - socialRank(b.url)))
+    .map((x) => x.url)
+    .slice(0, 4);
 }
 
 function canonicalActSiteUrl(rawUrl) {
   try {
     const u = new URL(rawUrl);
+    if (/facebook\.com$/i.test(u.hostname.replace(/^www\./, ""))) {
+      const m = u.pathname.match(/^(\/[^/]+)\/(posts|videos|photos)\//i);
+      if (m) { u.pathname = m[1] + "/"; u.search = ""; u.hash = ""; return u.toString(); }
+    }
     if (u.hostname.toLowerCase().endsWith(".bandcamp.com")) {
       u.pathname = "/"; u.search = ""; u.hash = "";
       return u.toString();
     }
     for (const p of [...u.searchParams.keys()]) {
-      if (/^(utm_|fbclid|gclid|ref$|from$)/.test(p)) u.searchParams.delete(p);
+      if (/^(utm_|fbclid|gclid|srsltid|ref$|from$)/.test(p)) u.searchParams.delete(p);
     }
     u.hash = "";
     return u.toString();
@@ -691,10 +774,10 @@ export async function lookupActSite(urls, act) {
  * the discovery source (venue link / MusicBrainz relation / Wikipedia
  * extlink) is itself the evidence; only a positive mismatch rejects.
  */
-export async function verifyActUrl(rawUrl, act) {
+export async function fetchVerifiedActPage(rawUrl, act) {
   const url = canonicalActSiteUrl(rawUrl);
   let page;
-  try { page = await fetchHtml(url); } catch { return url; }
+  try { page = await fetchHtml(url); } catch { return { url, html: null, finalUrl: url }; }
   // Identity probe: reuse the bio extractor's identity gate by
   // checking title/site-name/heading/host directly.
   let host = "";
@@ -708,7 +791,23 @@ export async function verifyActUrl(rawUrl, act) {
   ].map((t) => normalizeActName(stripTags(t)));
   const identityOk = hostMatchesAct(host, act) ||
     identityText.some((t) => t && (t.includes(normAct) || normAct.includes(t)));
-  return identityOk ? canonicalActSiteUrl(page.finalUrl) : null;
+  if (!identityOk) return null;
+  // A redirect landing on a login/portal page (board portals,
+  // member areas) or an excluded aggregator/link-tree/merch host
+  // is not the band's website: keep the discovered URL, drop the
+  // page (its outbound links are not the act's).
+  let finalPath = "", finalHost = "";
+  try { const f = new URL(page.finalUrl); finalPath = f.pathname; finalHost = f.hostname.toLowerCase().replace(/^www\./, ""); } catch { /* none */ }
+  if (/\/(login|signin|sign-in|account|portal|admin|donate|tickets?|checkout)(\/|$|\.)/i.test(finalPath) ||
+      NOT_ACT_SITE_HOSTS.some((h) => finalHost === h || finalHost.endsWith("." + h))) {
+    return { url, html: null, finalUrl: url };
+  }
+  return { url: canonicalActSiteUrl(page.finalUrl), html: page.html, finalUrl: page.finalUrl };
+}
+
+export async function verifyActUrl(rawUrl, act) {
+  const page = await fetchVerifiedActPage(rawUrl, act);
+  return page ? page.url : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -772,7 +871,8 @@ export async function lookupWikipedia(candidate) {
       .filter((u, i, a) => a.indexOf(u) === i).slice(0, 3);
     const socialUrls = extUrls
       .filter((u) => isSocialActUrl(u, candidate)).map(canonicalActSiteUrl)
-      .filter((u, i, a) => a.indexOf(u) === i).slice(0, 3);
+      .filter((u, i, a) => a.indexOf(u) === i)
+      .sort((a, b) => socialRank(a) - socialRank(b)).slice(0, 4);
     return {
       description: cleaned,
       sourceUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`,
@@ -842,12 +942,18 @@ export async function lookupMusicBrainz(candidate, showGenre = null) {
     .filter((u) => isActSiteUrl(u, candidate, { trusted: true }))
     .map(canonicalActSiteUrl)
     .filter((u, i, a) => a.indexOf(u) === i).slice(0, 3);
+  // Social URL relations on the strictly matched artist: match by
+  // URL host (instagram/facebook/youtube/…), not only by relation
+  // type — MusicBrainz editors file these under "social network",
+  // "youtube", "fanpage", and others. The relation on the matched
+  // artist is the identity evidence; profile-shape checks still apply.
   const socialUrls = (detail.relations || [])
-    .filter((r) => /^(social network|youtube|vimeo)$/i.test(r.type || "") && r.url?.resource)
+    .filter((r) => r.url?.resource)
     .map((r) => r.url.resource)
     .filter((u) => isSocialActUrl(u, candidate, { trusted: true }))
     .map(canonicalActSiteUrl)
-    .filter((u, i, a) => a.indexOf(u) === i).slice(0, 3);
+    .filter((u, i, a) => a.indexOf(u) === i)
+    .sort((a, b) => socialRank(a) - socialRank(b)).slice(0, 4);
   if (detail.annotation) {
     const cleaned = cleanDescription(detail.annotation, candidate);
     if (cleaned) return { result: { description: cleaned, sourceUrl, source: "musicbrainz" }, ambiguous: false, actSiteUrls, socialUrls };
@@ -1003,7 +1109,7 @@ export function recordVenueDescription(shows, cache, act, description, sourceUrl
  * refresh does not re-query. A source error/throttle defers the act
  * instead of caching a false "none".
  */
-export async function backfillDescriptions(shows, cache, { limit = 40, log = null, onCheckpoint = null } = {}) {
+export async function backfillDescriptions(shows, cache, { limit = 40, log = null, onCheckpoint = null, actUrlOnly = false } = {}) {
   const stats = { checked: 0, "act-site": 0, wikipedia: 0, musicbrainz: 0, none: 0, ambiguous: 0, deferred: 0, actUrlFound: 0, actUrlChecked: 0, skippedCached: 0, filledShows: 0, rejected: [] };
   const venueHtmlCache = new Map();
   let musicBrainzFailures = 0;
@@ -1026,13 +1132,18 @@ export async function backfillDescriptions(shows, cache, { limit = 40, log = nul
     const at = cache.entries[key]?.deferredAt;
     return at && now - Date.parse(at) < 6 * 3600000 ? 1 : 0;
   };
+  // Description backfill: missing descriptions first. Act-url-only:
+  // acts with a description first — they are the identifiable ones
+  // Wikipedia/MusicBrainz can match, so links land faster.
   const queue = [...byAct.entries()].sort((a, b) =>
-    (a[1].description ? 1 : 0) - (b[1].description ? 1 : 0) ||
+    (actUrlOnly
+      ? (b[1].description ? 1 : 0) - (a[1].description ? 1 : 0)
+      : (a[1].description ? 1 : 0) - (b[1].description ? 1 : 0)) ||
     deferredRecent(a[0]) - deferredRecent(b[0]));
   for (const [key, show] of queue) {
     if (stats.checked >= limit) break;
     const entry = cache.entries[key];
-    const needsDesc = !show.description && !cacheFresh(entry);
+    const needsDesc = !actUrlOnly && !show.description && !cacheFresh(entry);
     const needsActUrl = !actUrlFresh(entry);
     if (!needsDesc && !needsActUrl) { stats.skippedCached++; continue; }
     if (!isBackfillableAct(show.act)) {
@@ -1056,7 +1167,7 @@ export async function backfillDescriptions(shows, cache, { limit = 40, log = nul
     // 1) Links on the venue/ticket page for this show.
     if (show.url) {
       try {
-        if (!venueHtmlCache.has(show.url)) venueHtmlCache.set(show.url, await fetchHtml(show.url));
+        if (!venueHtmlCache.has(show.url)) venueHtmlCache.set(show.url, await fetchHtml(show.url, 8000));
         const page = venueHtmlCache.get(show.url);
         const links = extractActSiteLinks(page.html, show.act, page.finalUrl);
         addUrls(official, links.official);
@@ -1102,16 +1213,26 @@ export async function backfillDescriptions(shows, cache, { limit = 40, log = nul
       }
     }
     // 4) Choose the band link: first official candidate that verifies
-    //    as the act's own page; social only as sole official presence.
+    //    as the act's own page (official site > Bandcamp > social).
+    //    Outbound socials on a verified own page join the social pool
+    //    as fallback; social is chosen only when no official verifies.
     let actUrl = entry?.actUrl ?? null;
     if (needsActUrl) {
       actUrl = null;
-      for (const url of official.slice(0, 4)) {
-        const verified = await verifyActUrl(url, candidates[0] || show.act).catch(() => null);
-        if (verified) { actUrl = verified; break; }
+      const officialRanked = [...official].sort((a, b) =>
+        (/\.bandcamp\.com/i.test(a) ? 1 : 0) - (/\.bandcamp\.com/i.test(b) ? 1 : 0));
+      for (const url of officialRanked.slice(0, 4)) {
+        const page = await fetchVerifiedActPage(url, candidates[0] || show.act).catch(() => null);
+        if (page) {
+          if (page.html) addUrls(social, extractSocialLinksFromActPage(page.html, show.act, page.finalUrl));
+          actUrl = page.url;
+          break;
+        }
         stats.rejected.push(`${show.act} — band link rejected (page identity mismatch): ${url}`);
       }
-      if (!actUrl && social.length) actUrl = social[0];
+      if (!actUrl && social.length) {
+        actUrl = [...social].sort((a, b) => socialRank(a) - socialRank(b))[0];
+      }
       if (actUrl) stats.actUrlFound++;
     }
     // 5) Last-resort description fill from the act's own site, only
@@ -1155,12 +1276,13 @@ export async function backfillDescriptions(shows, cache, { limit = 40, log = nul
       } else if (entry) {
         entry.actUrl = actUrl;
         entry.actUrlCheckedAt = stamp;
+        entry.extractorVersion = DESCRIPTION_EXTRACTOR_VERSION;
         if (log && actUrl) log(`  band link: ${show.act} -> ${actUrl}`);
       } else {
         cache.entries[key] = { act: show.act, status: show.description ? "found" : "none", ...(show.description ? { description: show.description, sourceUrl: show.descriptionSourceUrl || null, source: "venue" } : {}), actUrl, actUrlCheckedAt: stamp, extractorVersion: DESCRIPTION_EXTRACTOR_VERSION, checkedAt: stamp };
       }
     }
-    if (onCheckpoint && stats.checked % 25 === 0) {
+    if (onCheckpoint && stats.checked % 10 === 0) {
       applyDescriptionCache(shows, cache);
       await onCheckpoint(stats);
     }

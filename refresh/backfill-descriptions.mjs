@@ -16,7 +16,9 @@
  * Usage:
  *   node refresh/backfill-descriptions.mjs [--data ./data]
  *        [--venue-limit 400] [--limit 500] [--dry-run] [--force]
- *        [--refresh-venue]
+ *        [--refresh-venue] [--act-url-only]
+ *   --act-url-only only discover band links for acts missing one
+ *                  (descriptions untouched)
  *   --venue-limit  max venue-page fetches (default 400; 0 skips)
  *   --limit        max acts checked against Wikipedia/MusicBrainz
  *   --force        ignore negative-cache freshness
@@ -42,7 +44,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UA = "Songporch/1.0 (https://songporch.app; live-music listings refresh)";
 
 function parseArgs(argv) {
-  const out = { dataDir: path.join(__dirname, "..", "data"), venueLimit: 400, limit: 500, dryRun: false, force: false, refreshVenue: false, regate: false };
+  const out = { dataDir: path.join(__dirname, "..", "data"), venueLimit: 400, limit: 500, dryRun: false, force: false, refreshVenue: false, regate: false, actUrlOnly: false };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--data") out.dataDir = argv[++i];
     else if (argv[i] === "--venue-limit") out.venueLimit = parseInt(argv[++i], 10) || 0;
@@ -51,6 +53,7 @@ function parseArgs(argv) {
     else if (argv[i] === "--force") out.force = true;
     else if (argv[i] === "--refresh-venue") out.refreshVenue = true;
     else if (argv[i] === "--regate") out.regate = true;
+    else if (argv[i] === "--act-url-only") out.actUrlOnly = true;
   }
   return out;
 }
@@ -290,6 +293,7 @@ export async function runBackfill(opts = {}) {
   // 2) Wikipedia -> MusicBrainz (+ band link; act-site bio last-resort) for the rest.
   const stats = await backfillDescriptions(shows, cache, {
     limit: opts.limit ?? 500,
+    actUrlOnly: !!opts.actUrlOnly,
     log: opts.log || null,
     // Checkpoint so a long/throttled run keeps its progress.
     onCheckpoint: opts.dryRun ? null : async () => {
