@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-12-12T15:04:49.109Z",
+  "startedAt": "2026-12-12T15:05:59.963Z",
   "chunk": 4,
   "chunks": 6,
   "venuesChecked": 10,
@@ -53,7 +53,7 @@
       "venue": "Barley's Taproom",
       "status": "ok",
       "found": 11,
-      "added": 1,
+      "added": 0,
       "updated": 0,
       "error": null,
       "chunk": 4
@@ -134,7 +134,7 @@
       "venue": "Hellbender",
       "status": "ok",
       "found": 70,
-      "added": 59,
+      "added": 0,
       "updated": 0,
       "error": null,
       "chunk": 4
@@ -251,7 +251,7 @@
       "venue": "Sierra Nevada Mills River",
       "status": "ok",
       "found": 16,
-      "added": 16,
+      "added": 1,
       "updated": 0,
       "error": null,
       "chunk": 4
@@ -350,7 +350,7 @@
       "venue": "The Orange Peel",
       "status": "ok",
       "found": 70,
-      "added": 11,
+      "added": 0,
       "updated": 0,
       "error": null,
       "chunk": 4
@@ -395,7 +395,7 @@
       "venue": "U.S. National Whitewater Center",
       "status": "ok",
       "found": 50,
-      "added": 50,
+      "added": 0,
       "updated": 0,
       "error": null,
       "chunk": 4
@@ -428,9 +428,9 @@
       "chunk": 1
     }
   ],
-  "added": 159,
+  "added": 23,
   "updated": 0,
-  "enriched": 3,
+  "enriched": 5,
   "droppedPast": 2,
   "errors": [],
   "descriptionBackfill": {
@@ -438,30 +438,30 @@
     "act-site": 0,
     "wikipedia": 0,
     "musicbrainz": 0,
-    "none": 4,
+    "none": 5,
     "ambiguous": 0,
-    "deferred": 1,
+    "deferred": 0,
     "actUrlFound": 0,
     "actUrlChecked": 3,
-    "skippedCached": 18,
-    "filledShows": 29,
+    "skippedCached": 16,
+    "filledShows": 0,
     "rejected": []
   },
   "clearedJunkDescriptions": 0,
-  "finishedAt": "2026-12-12T15:05:41.691Z",
+  "finishedAt": "2026-12-12T15:06:44.228Z",
   "totalShows": 801,
   "enrichedByChunk": {
     "1": 2,
     "2": 0,
     "3": 0,
-    "4": 0,
+    "4": 2,
     "6": 1
   },
   "chunkRuns": {
     "1": "2026-12-11T20:14:49.167Z",
     "2": "2026-12-12T01:59:05.504Z",
     "3": "2026-12-12T08:39:38.718Z",
-    "4": "2026-12-12T15:04:49.109Z",
+    "4": "2026-12-12T15:05:59.963Z",
     "6": "2026-12-12T11:53:38.265Z"
   }
 }
