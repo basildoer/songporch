@@ -1,10 +1,17 @@
 /**
  * Automated act descriptions for Songporch.
  *
- * Source order (Basil's decision, Dec 11 2026):
+ * Description source order (Basil's decision, Dec 11–12 2026):
  *   1. The venue's own event page (JSON-LD description, og:/meta
  *      description, or a bio paragraph) — extracted at refresh time.
  *   2. Wikipedia, then MusicBrainz, as backfill — strict matching only.
+ *   3. The act's own site bio, only as a last-resort fill when the
+ *      above found nothing.
+ * Separately, each act gets a "Band's website" link (entry.actUrl)
+ * when a reliable official page is discoverable: a link on the venue
+ * event page, a MusicBrainz official-homepage/Bandcamp URL relation,
+ * or a Wikipedia external link — never a guessed domain, never an
+ * aggregator; social only when it is the act's sole official presence.
  * Always stored with its source URL. Never invented: a wrong band's bio
  * is worse than none, so ambiguous matches are rejected and recorded.
  * Genre is never auto-filled from these sources (venue-stated rule).
@@ -18,7 +25,10 @@ const NEGATIVE_CACHE_DAYS = 30;
 // stored fragments self-heal instead of living forever in the cache.
 // v2 (Dec 11 2026): start at the bio's first sentence (strip leading
 // logistics sharing that sentence), ~600-char cap, ellipsis if cut.
-export const DESCRIPTION_EXTRACTOR_VERSION = 2;
+// v3 (Dec 12 2026): band-website link (actUrl) discovery + act-site
+// bio as last-resort fill — negative cache entries from older
+// versions are re-checked so empty acts get the new source.
+export const DESCRIPTION_EXTRACTOR_VERSION = 3;
 
 export function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -224,7 +234,11 @@ function salvageSentence(sentence, act) {
  */
 export function cleanDescription(raw, act) {
   if (!raw) return null;
-  let text = stripTags(String(raw)).replace(/\*\*/g, "");
+  let text = stripTags(String(raw)).replace(/\*\*/g, "").replace(/&nbsp;?/gi, " ");
+  // Trailing site chrome glued onto a bio (act homepages especially):
+  // "…unique experience. MUSIC SHOWS VIDEOS CONTACT MERCH … IG : @act"
+  text = text.replace(/\s+(?:MUSIC|SHOWS|VIDEOS|CONTACT|MERCH|TESTIMONIALS|HOME|ABOUT|TOUR|EPK|PRESS)(?:\s+(?:MUSIC|SHOWS|VIDEOS|CONTACT|MERCH|TESTIMONIALS|HOME|ABOUT|TOUR|EPK|PRESS|\$\$\$)){2,}.*$/, "");
+  text = text.replace(/\s+(?:IG|FB|INSTAGRAM|FACEBOOK)\s*:\s*@\S+.*$/i, "");
   text = text.replace(/^["“]|["”]$/g, "").trim();
   text = text.replace(/^listen\s+/i, "");
   text = text.replace(/\s*(?:\.\.\.|…)?\s*read more\s*$/i, "…");
@@ -425,16 +439,289 @@ export function extractDescriptionFromHtml(html, act) {
 }
 
 /* ------------------------------------------------------------------ */
+/* act's own site (strict discovery, identity-checked extraction)      */
+/* ------------------------------------------------------------------ */
+
+// Social/streaming/ticket/aggregator hosts are never the act's own
+// site for bio purposes, however the link was discovered.
+const NOT_ACT_SITE_HOSTS = [
+  "facebook.com", "instagram.com", "youtube.com", "youtu.be", "tiktok.com",
+  "twitter.com", "x.com", "threads.net", "spotify.com", "music.apple.com",
+  "music.youtube.com", "tidal.com", "deezer.com", "soundcloud.com",
+  "bandsintown.com", "songkick.com", "ticketmaster.com", "livenation.com",
+  "eventbrite.com", "dice.fm", "tixr.com", "axs.com", "etix.com",
+  "humanitix.com", "seetickets.us", "stubhub.com", "seatgeek.com",
+  "wikipedia.org", "musicbrainz.org", "discogs.com", "last.fm",
+  "genius.com", "allmusic.com", "google.com", "share.google",
+  "linktr.ee", "lnk.to", "bit.ly", "squarespace.com", "wix.com",
+  "salesforce-sites.com", "salesforce.com", "donorbox.org", "gofundme.com",
+  "patreon.com", "ko-fi.com", "merchbar.com", "shopify.com",
+  "wordpress.com", "bandcamp.com", // bare bandcamp.com only; artist subdomains pass below
+];
+
+function actSlug(act) {
+  return normalizeActName(actCandidates(act)[0] || act).replace(/ /g, "");
+}
+
+function hostMatchesAct(host, act) {
+  const slug = actSlug(act);
+  if (slug.length < 4) return false;
+  const hostNorm = host.toLowerCase().replace(/[^a-z0-9]/g, "");
+  // cosmiccollectivemusic.com / cosmiccollectivemusic.bandcamp.com
+  return hostNorm.includes(slug) || slug.includes(hostNorm.replace(/^(www|music|band|official|the)/, ""));
+}
+
+/**
+ * Is this URL plausibly the act's own site? Strict: Bandcamp artist
+ * subdomain matching the act slug, a hostname containing the act slug,
+ * or (only when discovered via a venue-page link whose text names the
+ * act / says "official") any non-excluded host. MusicBrainz/Wikipedia
+ * discoveries pass `trusted: true` — the relation itself is the
+ * evidence, hostname need not contain the slug.
+ */
+export function isActSiteUrl(rawUrl, act, { linkText = "", trusted = false } = {}) {
+  let u;
+  try { u = new URL(rawUrl); } catch { return false; }
+  if (!/^https?:$/.test(u.protocol)) return false;
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  // Donate/ticket/checkout pages are not the band's website, even
+  // when a venue page links them with the act's name.
+  if (/\/(donate|donation|tickets?|checkout|cart|subscribe|membership|box-office)(\/|$|\.)/i.test(u.pathname)) return false;
+  if (/guild/.test(host)) return false; // support guilds are not the act
+  if (host.endsWith(".bandcamp.com")) {
+    return hostMatchesAct(host, act) || trusted;
+  }
+  if (NOT_ACT_SITE_HOSTS.some((h) => host === h || host.endsWith("." + h))) return false;
+  if (trusted) return true;
+  if (hostMatchesAct(host, act)) return true;
+  const text = normalizeActName(linkText);
+  const normAct = normalizeActName(actCandidates(act)[0] || act);
+  return !!text && (text.includes(normAct) || /\bofficial\b/.test(text));
+}
+
+const SOCIAL_HOSTS = ["facebook.com", "instagram.com", "youtube.com", "youtu.be", "tiktok.com", "twitter.com", "x.com"];
+
+/**
+ * Social profile as the act's only official presence. Strict: the
+ * profile path must contain the act slug, the venue-page link text
+ * must name the act / say official, or the discovery must be trusted
+ * (MusicBrainz social-network relation on the matched artist).
+ */
+export function isSocialActUrl(rawUrl, act, { linkText = "", trusted = false } = {}) {
+  let u;
+  try { u = new URL(rawUrl); } catch { return false; }
+  if (!/^https?:$/.test(u.protocol)) return false;
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  if (!SOCIAL_HOSTS.some((h) => host === h || host.endsWith("." + h))) return false;
+  // Share/intent/login URLs are not profiles.
+  if (/\/(share|sharer|intent|login|dialog|watch|reel|p|stories)(\/|$)/i.test(u.pathname)) return false;
+  if (trusted) return true;
+  // Slug-in-path only: venue pages link their own socials with
+  // act/official-sounding text, which produced wrong band links.
+  const slug = actSlug(act);
+  const pathNorm = u.pathname.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return slug.length >= 4 && pathNorm.includes(slug);
+}
+
+function canonicalActSiteUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.hostname.toLowerCase().endsWith(".bandcamp.com")) {
+      u.pathname = "/"; u.search = ""; u.hash = "";
+      return u.toString();
+    }
+    for (const p of [...u.searchParams.keys()]) {
+      if (/^(utm_|fbclid|gclid|ref$|from$)/.test(p)) u.searchParams.delete(p);
+    }
+    u.hash = "";
+    return u.toString();
+  } catch { return rawUrl; }
+}
+
+/**
+ * Act-site links on a venue event page: anchor hrefs whose text names
+ * the act or says official, Bandcamp artist subdomains, slug-matching
+ * hostnames, and JSON-LD performer sameAs/url. Same-host links (the
+ * venue itself) and excluded hosts never qualify.
+ */
+export function extractActSiteLinks(html, act, baseUrl) {
+  if (!html) return { official: [], social: [] };
+  const out = [], social = [];
+  const seen = new Set();
+  let baseHost = null;
+  try { baseHost = new URL(baseUrl).hostname.toLowerCase().replace(/^www\./, ""); } catch { /* none */ }
+  const push = (raw, linkText = "") => {
+    let abs;
+    try { abs = new URL(decodeEntities(raw), baseUrl).toString(); } catch { return; }
+    const host = new URL(abs).hostname.toLowerCase().replace(/^www\./, "");
+    if (baseHost && host === baseHost) return;
+    const canon = canonicalActSiteUrl(abs);
+    if (seen.has(canon)) return;
+    if (isActSiteUrl(abs, act, { linkText })) { seen.add(canon); out.push(canon); }
+    else if (isSocialActUrl(abs, act, { linkText })) { seen.add(canon); social.push(canon); }
+  };
+  for (const m of html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]{0,200}?)<\/a>/gi)) {
+    push(m[1], stripTags(m[2]));
+  }
+  // JSON-LD performer sameAs / url.
+  const blocks = html.match(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi) || [];
+  for (const block of blocks) {
+    let data;
+    try { data = JSON.parse(block.replace(/<script[^>]*>/i, "").replace(/<\/script>/i, "")); } catch { continue; }
+    const items = Array.isArray(data) ? data : (data["@graph"] || [data]);
+    for (const item of items) {
+      const performers = [].concat(item?.performer || []);
+      for (const p of performers) {
+        if (!p || typeof p !== "object") continue;
+        const name = normalizeActName(p.name || "");
+        const normAct = normalizeActName(actCandidates(act)[0] || act);
+        if (name && normAct && name !== normAct && !name.includes(normAct) && !normAct.includes(name)) continue;
+        for (const raw of [].concat(p.sameAs || [], p.url || [])) push(String(raw), act);
+      }
+    }
+  }
+  return { official: out.slice(0, 4), social: social.slice(0, 3) };
+}
+
+async function fetchHtml(url, timeoutMs = 15000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      headers: { "user-agent": UA, accept: "text/html" },
+      signal: ctrl.signal, redirect: "follow",
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return { html: await res.text(), finalUrl: res.url || url };
+  } finally { clearTimeout(timer); }
+}
+
+/**
+ * Bio from the act's own page. Identity first: the page title /
+ * og:site_name / heading must name the act, or the hostname must
+ * contain the act slug (Bandcamp artist subdomain included) — a
+ * discovered link that lands on someone else's page yields nothing.
+ * Then meta/og/JSON-LD/paragraph candidates through the same quality
+ * gate; first-person bios ("We are…") are allowed here because the
+ * page identity is already verified.
+ */
+export function extractActSiteDescription(html, act, pageUrl) {
+  if (!html) return null;
+  let host = "";
+  try { host = new URL(pageUrl).hostname; } catch { /* none */ }
+  const normAct = normalizeActName(actCandidates(act)[0] || act);
+  const identityText = [
+    (html.match(/<title[^>]*>([\s\S]{0,300}?)<\/title>/i) || [])[1] || "",
+    metaContent(html, "og:site_name", "property") || "",
+    metaContent(html, "og:title", "property") || "",
+    ...[...html.matchAll(/<h[12][^>]*>([\s\S]{0,200}?)<\/h[12]>/gi)].map((m) => m[1]),
+  ].map((t) => normalizeActName(stripTags(t))).join(" | ");
+  const identityOk = hostMatchesAct(host, act) ||
+    identityText.split(" | ").some((t) => t && (t.includes(normAct) || normAct.includes(t)));
+  if (!identityOk) return null;
+  html = html.replace(/<(nav|header|footer)[\s\S]*?<\/\1>/gi, " ");
+  const fromVenueExtractor = extractDescriptionFromHtml(html, act);
+  if (fromVenueExtractor &&
+      !/\bby .{1,60}, released\b/i.test(fromVenueExtractor) &&
+      !/\breleased \d{1,2} \w+ \d{4}\b/i.test(fromVenueExtractor)) return fromVenueExtractor;
+  // First-person / pronoun bios the venue extractor's act-mention
+  // requirement would miss, still quality-gated and music-relevant.
+  const candidates = [
+    metaContent(html, "og:description", "property"),
+    metaContent(html, "description", "name"),
+    ...(html.match(/<p[^>]*>([\s\S]{60,3000}?)<\/p>/gi) || []).map((p) => stripTags(p)),
+  ];
+  let best = null;
+  for (const raw of candidates) {
+    const cleaned = raw && cleanDescription(raw, act);
+    if (!cleaned || !MUSIC_RE.test(cleaned)) continue;
+    // Bandcamp release pages: "Album by Act, released … 1. Track …"
+    // is a tracklist, not a bio.
+    if (/\bby .{1,60}, released\b/i.test(cleaned) || /\breleased \d{1,2} \w+ \d{4}\b/i.test(cleaned)) continue;
+    const score = descriptionStartScore(cleaned, act) + paragraphScore(cleaned, act);
+    if (!best || score > best.score) best = { text: cleaned, score };
+  }
+  return best?.text || null;
+}
+
+/**
+ * Try discovered act-site URLs (max 3). Each: fetch, extract; if the
+ * landing page has no bio, follow one same-host About/Bio link.
+ * Returns {description, sourceUrl, source:"act-site"} or null.
+ */
+export async function lookupActSite(urls, act) {
+  const tried = new Set();
+  for (const raw of (urls || []).slice(0, 3)) {
+    const url = canonicalActSiteUrl(raw);
+    if (tried.has(url)) continue;
+    tried.add(url);
+    let page;
+    try { page = await fetchHtml(url); } catch { continue; }
+    const desc = extractActSiteDescription(page.html, act, page.finalUrl);
+    if (desc) return { description: desc, sourceUrl: canonicalActSiteUrl(page.finalUrl), source: "act-site" };
+    // One hop to an About/Bio page on the same host.
+    const host = new URL(page.finalUrl).hostname;
+    for (const m of page.html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]{0,120}?)<\/a>/gi)) {
+      const text = stripTags(m[2]).toLowerCase();
+      let abs;
+      try { abs = new URL(decodeEntities(m[1]), page.finalUrl); } catch { continue; }
+      if (abs.hostname !== host) continue;
+      if (!/\b(about|bio|epk|press)\b/.test(text) && !/\/(about|bio|epk|press)(\/|$|\.)/i.test(abs.pathname)) continue;
+      const aboutUrl = canonicalActSiteUrl(abs.toString());
+      if (tried.has(aboutUrl)) continue;
+      tried.add(aboutUrl);
+      try {
+        const about = await fetchHtml(aboutUrl);
+        const aboutDesc = extractActSiteDescription(about.html, act, about.finalUrl);
+        if (aboutDesc) return { description: aboutDesc, sourceUrl: canonicalActSiteUrl(about.finalUrl), source: "act-site" };
+      } catch { /* next candidate */ }
+      break;
+    }
+    await sleep(150);
+  }
+  return null;
+}
+
+/**
+ * Verify a discovered official-site URL really is the act's page:
+ * fetch it and require the identity check (title/site-name/heading
+ * names the act, or hostname contains the slug). Returns the
+ * canonical final URL, or null when the page is someone else's.
+ * A fetch failure (bot wall, dead host) keeps the discovered URL —
+ * the discovery source (venue link / MusicBrainz relation / Wikipedia
+ * extlink) is itself the evidence; only a positive mismatch rejects.
+ */
+export async function verifyActUrl(rawUrl, act) {
+  const url = canonicalActSiteUrl(rawUrl);
+  let page;
+  try { page = await fetchHtml(url); } catch { return url; }
+  // Identity probe: reuse the bio extractor's identity gate by
+  // checking title/site-name/heading/host directly.
+  let host = "";
+  try { host = new URL(page.finalUrl).hostname; } catch { /* none */ }
+  const normAct = normalizeActName(actCandidates(act)[0] || act);
+  const identityText = [
+    (page.html.match(/<title[^>]*>([\s\S]{0,300}?)<\/title>/i) || [])[1] || "",
+    metaContent(page.html, "og:site_name", "property") || "",
+    metaContent(page.html, "og:title", "property") || "",
+    ...[...page.html.matchAll(/<h[12][^>]*>([\s\S]{0,200}?)<\/h[12]>/gi)].map((m) => m[1]),
+  ].map((t) => normalizeActName(stripTags(t)));
+  const identityOk = hostMatchesAct(host, act) ||
+    identityText.some((t) => t && (t.includes(normAct) || normAct.includes(t)));
+  return identityOk ? canonicalActSiteUrl(page.finalUrl) : null;
+}
+
+/* ------------------------------------------------------------------ */
 /* Wikipedia backfill (strict)                                         */
 /* ------------------------------------------------------------------ */
 
-async function fetchJson(url, timeoutMs = 15000, retries = 2) {
+async function fetchJson(url, timeoutMs = 15000, retries = 1) {
   for (let attempt = 0; ; attempt++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const res = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: ctrl.signal });
-      if (res.status === 503 && attempt < retries) { await sleep(5000 * (attempt + 1)); continue; }
+      if (res.status === 503 && attempt < retries) { await sleep(3000); continue; }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return await res.json();
     } finally { clearTimeout(timer); }
@@ -448,8 +735,8 @@ export async function lookupWikipedia(candidate) {
   const variants = [candidate, `${candidate} (band)`, `${candidate} (musician)`, `${candidate} (singer)`, `${candidate} (rapper)`, `${candidate} (group)`];
   const params = new URLSearchParams({
     action: "query", format: "json", formatversion: "2", redirects: "1",
-    prop: "extracts|categories|pageprops", exintro: "1", explaintext: "1", exsentences: "3",
-    cllimit: "50", titles: variants.join("|"),
+    prop: "extracts|categories|pageprops|extlinks", exintro: "1", explaintext: "1", exsentences: "3",
+    cllimit: "50", ellimit: "50", titles: variants.join("|"),
   });
   const data = await fetchJson(`https://en.wikipedia.org/w/api.php?${params}`);
   const pages = data?.query?.pages || [];
@@ -476,11 +763,23 @@ export async function lookupWikipedia(candidate) {
     if (!musicEvidence) continue;
     const cleaned = cleanDescription(extract, candidate);
     if (!cleaned) continue;
+    // Act-site candidates from the article's external links: only
+    // slug-matching hostnames / Bandcamp artist subdomains — an
+    // unlabeled extlink to some other site is not evidence enough.
+    const extUrls = (page.extlinks || []).map((l) => l.url).filter(Boolean);
+    const actSiteUrls = extUrls
+      .filter((u) => isActSiteUrl(u, candidate)).map(canonicalActSiteUrl)
+      .filter((u, i, a) => a.indexOf(u) === i).slice(0, 3);
+    const socialUrls = extUrls
+      .filter((u) => isSocialActUrl(u, candidate)).map(canonicalActSiteUrl)
+      .filter((u, i, a) => a.indexOf(u) === i).slice(0, 3);
     return {
       description: cleaned,
       sourceUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`,
       source: "wikipedia",
       matchedTitle: title,
+      actSiteUrls,
+      socialUrls,
     };
   }
   return null;
@@ -492,7 +791,7 @@ export async function lookupWikipedia(candidate) {
 
 let lastMusicBrainzAt = 0;
 async function musicBrainzJson(url) {
-  const wait = Math.max(0, 1100 - (Date.now() - lastMusicBrainzAt));
+  const wait = Math.max(0, 2100 - (Date.now() - lastMusicBrainzAt));
   if (wait) await sleep(wait);
   lastMusicBrainzAt = Date.now();
   return fetchJson(url);
@@ -532,11 +831,26 @@ export async function lookupMusicBrainz(candidate, showGenre = null) {
     else return { result: null, ambiguous: true, matches: exact.map((a) => `${a.name}${a.disambiguation ? ` (${a.disambiguation})` : ""}${a.area?.name ? `, ${a.area.name}` : ""}`) };
   }
   if (/tribute/i.test(chosen.disambiguation || "")) return { result: null, ambiguous: true, matches: [`${chosen.name} (${chosen.disambiguation})`] };
-  const detail = await musicBrainzJson(`https://musicbrainz.org/ws/2/artist/${chosen.id}?inc=annotation+tags+genres&fmt=json`);
+  const detail = await musicBrainzJson(`https://musicbrainz.org/ws/2/artist/${chosen.id}?inc=annotation+tags+genres+url-rels&fmt=json`);
   const sourceUrl = `https://musicbrainz.org/artist/${chosen.id}`;
+  // Act-site candidates: only official-homepage / Bandcamp URL
+  // relations on the strictly matched artist — the relation is the
+  // evidence, so the hostname need not contain the act slug.
+  const actSiteUrls = (detail.relations || [])
+    .filter((r) => /^(official homepage|bandcamp)$/i.test(r.type || "") && r.url?.resource)
+    .map((r) => r.url.resource)
+    .filter((u) => isActSiteUrl(u, candidate, { trusted: true }))
+    .map(canonicalActSiteUrl)
+    .filter((u, i, a) => a.indexOf(u) === i).slice(0, 3);
+  const socialUrls = (detail.relations || [])
+    .filter((r) => /^(social network|youtube|vimeo)$/i.test(r.type || "") && r.url?.resource)
+    .map((r) => r.url.resource)
+    .filter((u) => isSocialActUrl(u, candidate, { trusted: true }))
+    .map(canonicalActSiteUrl)
+    .filter((u, i, a) => a.indexOf(u) === i).slice(0, 3);
   if (detail.annotation) {
     const cleaned = cleanDescription(detail.annotation, candidate);
-    if (cleaned) return { result: { description: cleaned, sourceUrl, source: "musicbrainz" }, ambiguous: false };
+    if (cleaned) return { result: { description: cleaned, sourceUrl, source: "musicbrainz" }, ambiguous: false, actSiteUrls, socialUrls };
   }
   // No bio text: a one-liner built only from MusicBrainz structured
   // fields, attributed as such. Require enough fields to be informative.
@@ -548,7 +862,7 @@ export async function lookupMusicBrainz(candidate, showGenre = null) {
   // a single common-word name matched to a non-US act with no genre
   // corroboration is exactly how wrong bios happen (e.g. "Landslide").
   const specificArea = area && !/^(united states|usa|united kingdom)$/i.test(area);
-  if (!tags.length && !(specificArea && begin)) return { result: null, ambiguous: false };
+  if (!tags.length && !(specificArea && begin)) return { result: null, ambiguous: false, actSiteUrls, socialUrls };
   const singleToken = normCandidate.split(" ").length === 1;
   const country = detail.country || chosen.country || null;
   if (showGenre && tags.length &&
@@ -565,8 +879,8 @@ export async function lookupMusicBrainz(candidate, showGenre = null) {
   text += ".";
   if (tags.length) text += ` MusicBrainz tags: ${tags.join(", ")}.`;
   const cleaned = cleanDescription(text, candidate) || (text.length >= 50 ? capDescription(text) : null);
-  if (!cleaned) return { result: null, ambiguous: false };
-  return { result: { description: cleaned, sourceUrl, source: "musicbrainz" }, ambiguous: false };
+  if (!cleaned) return { result: null, ambiguous: false, actSiteUrls, socialUrls };
+  return { result: { description: cleaned, sourceUrl, source: "musicbrainz" }, ambiguous: false, actSiteUrls, socialUrls };
 }
 
 /* ------------------------------------------------------------------ */
@@ -580,6 +894,9 @@ export function emptyDescriptionCache() {
 function cacheFresh(entry, now = Date.now()) {
   if (!entry || !entry.checkedAt) return false;
   if (entry.status === "found") return true;
+  // A negative from an older extractor predates newer sources (v3:
+  // act's own site) — re-check it once under the current version.
+  if ((entry.extractorVersion || 0) < DESCRIPTION_EXTRACTOR_VERSION) return false;
   return now - Date.parse(entry.checkedAt) < NEGATIVE_CACHE_DAYS * 86400000;
 }
 
@@ -587,9 +904,11 @@ function cacheFresh(entry, now = Date.now()) {
 export function applyDescriptionCache(shows, cache) {
   let filled = 0;
   for (const show of shows) {
-    if (show.description) continue;
     const entry = cache.entries[normalizeActName(show.act)];
-    if (entry?.status === "found" && entry.description) {
+    if (!entry) continue;
+    if (entry.actUrl !== undefined) show.actUrl = entry.actUrl || null;
+    if (show.description) continue;
+    if (entry.status === "found" && entry.description) {
       show.description = entry.description;
       show.descriptionSourceUrl = entry.sourceUrl || null;
       filled++;
@@ -649,6 +968,8 @@ export function recordVenueDescription(shows, cache, act, description, sourceUrl
   if (replace) {
     cache.entries[key] = {
       act, status: "found", description, sourceUrl, source: "venue",
+      ...(existing?.actUrl !== undefined
+        ? { actUrl: existing.actUrl, actUrlCheckedAt: existing.actUrlCheckedAt } : {}),
       extractorVersion: DESCRIPTION_EXTRACTOR_VERSION,
       checkedAt: new Date().toISOString(),
     };
@@ -671,58 +992,177 @@ export function recordVenueDescription(shows, cache, act, description, sourceUrl
 }
 
 /**
- * Wikipedia -> MusicBrainz backfill for acts still missing a description.
- * Bounded by `limit` acts per call; results (including negatives and
- * ambiguous rejections) are cached so refresh does not re-query.
+ * Backfill for acts missing a description and/or a band-website link
+ * (venue-page description extraction runs before this). Description
+ * order: Wikipedia -> MusicBrainz -> act's-own-site bio as last-resort
+ * fill. Band link (entry.actUrl) discovery: links on the show's
+ * venue/ticket page, Wikipedia external links, MusicBrainz
+ * official-homepage/Bandcamp relations; social only when no official
+ * site/Bandcamp turns up. Bounded by `limit` acts per call; results
+ * (including negatives and ambiguous rejections) are cached so
+ * refresh does not re-query. A source error/throttle defers the act
+ * instead of caching a false "none".
  */
-export async function backfillDescriptions(shows, cache, { limit = 40, log = null } = {}) {
-  const stats = { checked: 0, wikipedia: 0, musicbrainz: 0, none: 0, ambiguous: 0, skippedCached: 0, filledShows: 0, rejected: [] };
+export async function backfillDescriptions(shows, cache, { limit = 40, log = null, onCheckpoint = null } = {}) {
+  const stats = { checked: 0, "act-site": 0, wikipedia: 0, musicbrainz: 0, none: 0, ambiguous: 0, deferred: 0, actUrlFound: 0, actUrlChecked: 0, skippedCached: 0, filledShows: 0, rejected: [] };
+  const venueHtmlCache = new Map();
+  let musicBrainzFailures = 0;
+  const now = Date.now();
+  const actUrlFresh = (entry) => entry && entry.actUrl !== undefined &&
+    (entry.actUrl || (entry.actUrlCheckedAt &&
+      now - Date.parse(entry.actUrlCheckedAt) < NEGATIVE_CACHE_DAYS * 86400000 &&
+      (entry.extractorVersion || 0) >= DESCRIPTION_EXTRACTOR_VERSION));
+  // One representative show per act; acts missing a description go
+  // first, then acts that only need a band link.
   const byAct = new Map();
   for (const show of shows) {
-    if (show.description) continue;
     const key = normalizeActName(show.act);
-    if (!byAct.has(key)) byAct.set(key, show);
+    const cur = byAct.get(key);
+    if (!cur || (cur.description && !show.description)) byAct.set(key, show);
   }
-  for (const [key, show] of byAct) {
+  // Acts deferred recently (source throttled) go last so they do not
+  // block the rest of the queue on every run.
+  const deferredRecent = (key) => {
+    const at = cache.entries[key]?.deferredAt;
+    return at && now - Date.parse(at) < 6 * 3600000 ? 1 : 0;
+  };
+  const queue = [...byAct.entries()].sort((a, b) =>
+    (a[1].description ? 1 : 0) - (b[1].description ? 1 : 0) ||
+    deferredRecent(a[0]) - deferredRecent(b[0]));
+  for (const [key, show] of queue) {
     if (stats.checked >= limit) break;
-    if (cacheFresh(cache.entries[key])) { stats.skippedCached++; continue; }
+    const entry = cache.entries[key];
+    const needsDesc = !show.description && !cacheFresh(entry);
+    const needsActUrl = !actUrlFresh(entry);
+    if (!needsDesc && !needsActUrl) { stats.skippedCached++; continue; }
     if (!isBackfillableAct(show.act)) {
-      cache.entries[key] = { act: show.act, status: "none", note: "not a single identifiable act", checkedAt: new Date().toISOString() };
-      stats.none++;
+      if (needsDesc) {
+        cache.entries[key] = { act: show.act, status: "none", note: "not a single identifiable act", actUrl: entry?.actUrl ?? null, actUrlCheckedAt: new Date().toISOString(), extractorVersion: DESCRIPTION_EXTRACTOR_VERSION, checkedAt: new Date().toISOString() };
+        stats.none++;
+      } else if (entry) {
+        entry.actUrl = entry.actUrl ?? null;
+        entry.actUrlCheckedAt = new Date().toISOString();
+      }
       continue;
     }
     stats.checked++;
-    let found = null, ambiguousNote = null;
-    for (const candidate of actCandidates(show.act)) {
-      try { found = await lookupWikipedia(candidate); } catch { /* try next source */ }
-      if (found) break;
-      await sleep(150);
+    if (needsActUrl) stats.actUrlChecked++;
+    let found = null, ambiguousNote = null, lookupFailed = false;
+    const candidates = actCandidates(show.act);
+    const official = [], social = [];
+    const addUrls = (list, urls) => {
+      for (const u of urls || []) if (!list.includes(u)) list.push(u);
+    };
+    // 1) Links on the venue/ticket page for this show.
+    if (show.url) {
+      try {
+        if (!venueHtmlCache.has(show.url)) venueHtmlCache.set(show.url, await fetchHtml(show.url));
+        const page = venueHtmlCache.get(show.url);
+        const links = extractActSiteLinks(page.html, show.act, page.finalUrl);
+        addUrls(official, links.official);
+        addUrls(social, links.social);
+      } catch { /* blocked/dead venue page: other discovery routes remain */ }
     }
-    if (!found) {
-      for (const candidate of actCandidates(show.act)) {
-        try {
-          const mb = await lookupMusicBrainz(candidate, show.genre || null);
-          if (mb.result) { found = mb.result; break; }
-          if (mb.ambiguous) ambiguousNote = (mb.matches || []).join("; ");
-        } catch { /* leave for a later run */ }
+    // 2) Wikipedia strict match: description candidate + extlinks.
+    let wikiFound = null;
+    if (needsDesc || !official.length) {
+      for (const candidate of candidates) {
+        try { wikiFound = await lookupWikipedia(candidate); } catch { lookupFailed = true; }
+        if (wikiFound) break;
+        await sleep(150);
+      }
+      if (wikiFound) {
+        addUrls(official, wikiFound.actSiteUrls);
+        addUrls(social, wikiFound.socialUrls);
+        if (needsDesc) found = wikiFound;
       }
     }
-    if (found) {
+    // 3) MusicBrainz strict match: description candidate (only if
+    //    Wikipedia found none) + official-homepage/Bandcamp relations.
+    if ((needsDesc && !found) || !official.length) {
+      // MusicBrainz throttles (503) under bulk runs: after a few
+      // failures stop asking this run and defer rather than caching
+      // a false "none" for 30 days.
+      // Circuit breaker with periodic probe: if MusicBrainz starts
+      // answering again mid-run, resume using it.
+      const mbCircuitOpen = musicBrainzFailures >= 3 && stats.checked % 25 !== 0;
+      if (mbCircuitOpen) lookupFailed = true;
+      for (const candidate of candidates) {
+        if (mbCircuitOpen) break;
+        if (found && official.length) break;
+        try {
+          const mb = await lookupMusicBrainz(candidate, show.genre || null);
+          musicBrainzFailures = 0;
+          addUrls(official, mb.actSiteUrls);
+          addUrls(social, mb.socialUrls);
+          if (needsDesc && !found && mb.result) found = mb.result;
+          if (mb.ambiguous && needsDesc && !found) ambiguousNote = (mb.matches || []).join("; ");
+          if (mb.actSiteUrls?.length || mb.result) break;
+        } catch { lookupFailed = true; musicBrainzFailures++; }
+      }
+    }
+    // 4) Choose the band link: first official candidate that verifies
+    //    as the act's own page; social only as sole official presence.
+    let actUrl = entry?.actUrl ?? null;
+    if (needsActUrl) {
+      actUrl = null;
+      for (const url of official.slice(0, 4)) {
+        const verified = await verifyActUrl(url, candidates[0] || show.act).catch(() => null);
+        if (verified) { actUrl = verified; break; }
+        stats.rejected.push(`${show.act} — band link rejected (page identity mismatch): ${url}`);
+      }
+      if (!actUrl && social.length) actUrl = social[0];
+      if (actUrl) stats.actUrlFound++;
+    }
+    // 5) Last-resort description fill from the act's own site, only
+    //    when venue/Wikipedia/MusicBrainz found nothing.
+    if (needsDesc && !found && actUrl && isActSiteUrl(actUrl, show.act, { trusted: true })) {
+      found = await lookupActSite([actUrl, ...official], candidates[0] || show.act).catch(() => null);
+    }
+    const stamp = new Date().toISOString();
+    if (needsDesc && found) {
       cache.entries[key] = {
         act: show.act, status: "found", description: found.description,
         sourceUrl: found.sourceUrl, source: found.source,
-        extractorVersion: DESCRIPTION_EXTRACTOR_VERSION,
-        checkedAt: new Date().toISOString(),
+        actUrl, actUrlCheckedAt: needsActUrl ? stamp : entry?.actUrlCheckedAt,
+        extractorVersion: DESCRIPTION_EXTRACTOR_VERSION, checkedAt: stamp,
       };
       stats[found.source]++;
-      if (log) log(`  ${found.source}: ${show.act}`);
-    } else if (ambiguousNote) {
-      cache.entries[key] = { act: show.act, status: "ambiguous", note: ambiguousNote, checkedAt: new Date().toISOString() };
+      if (log) log(`  ${found.source}: ${show.act}${actUrl ? ` (band link: ${actUrl})` : ""}`);
+    } else if (needsDesc && lookupFailed && !ambiguousNote) {
+      // A source errored/throttled: no description verdict yet. Keep
+      // any band link found, retry the description next run.
+      stats.deferred++;
+      cache.entries[key] = {
+        ...(entry || { act: show.act, status: "deferred" }),
+        deferredAt: stamp,
+        ...(needsActUrl && actUrl ? { actUrl, actUrlCheckedAt: stamp } : {}),
+      };
+      if (log) log(`  deferred: ${show.act}`);
+    } else if (needsDesc && ambiguousNote && !found) {
+      cache.entries[key] = { act: show.act, status: "ambiguous", note: ambiguousNote, actUrl, actUrlCheckedAt: needsActUrl ? stamp : entry?.actUrlCheckedAt, extractorVersion: DESCRIPTION_EXTRACTOR_VERSION, checkedAt: stamp };
       stats.ambiguous++;
       stats.rejected.push(`${show.act} — ambiguous MusicBrainz matches: ${ambiguousNote}`);
-    } else {
-      cache.entries[key] = { act: show.act, status: "none", checkedAt: new Date().toISOString() };
+    } else if (needsDesc && !found) {
+      cache.entries[key] = { act: show.act, status: "none", actUrl, actUrlCheckedAt: needsActUrl ? stamp : entry?.actUrlCheckedAt, extractorVersion: DESCRIPTION_EXTRACTOR_VERSION, checkedAt: stamp };
       stats.none++;
+    } else if (needsActUrl) {
+      // Description already settled; only the band link was missing.
+      // A throttled lookup with no link found is not a verdict.
+      if (lookupFailed && !actUrl) {
+        stats.deferred++;
+        cache.entries[key] = { ...(entry || { act: show.act, status: "deferred" }), deferredAt: stamp };
+      } else if (entry) {
+        entry.actUrl = actUrl;
+        entry.actUrlCheckedAt = stamp;
+        if (log && actUrl) log(`  band link: ${show.act} -> ${actUrl}`);
+      } else {
+        cache.entries[key] = { act: show.act, status: show.description ? "found" : "none", ...(show.description ? { description: show.description, sourceUrl: show.descriptionSourceUrl || null, source: "venue" } : {}), actUrl, actUrlCheckedAt: stamp, extractorVersion: DESCRIPTION_EXTRACTOR_VERSION, checkedAt: stamp };
+      }
+    }
+    if (onCheckpoint && stats.checked % 25 === 0) {
+      applyDescriptionCache(shows, cache);
+      await onCheckpoint(stats);
     }
   }
   stats.filledShows = applyDescriptionCache(shows, cache);
@@ -737,8 +1177,16 @@ export function descriptionCoverage(shows) {
     if (s.description) acts.set(key, true);
   }
   const withDesc = [...acts.values()].filter(Boolean).length;
+  const actUrls = new Map();
+  for (const s of shows) {
+    const key = normalizeActName(s.act);
+    if (!actUrls.has(key)) actUrls.set(key, false);
+    if (s.actUrl) actUrls.set(key, true);
+  }
   return {
     acts: acts.size, actsWithDescription: withDesc,
+    actsWithBandLink: [...actUrls.values()].filter(Boolean).length,
     shows: shows.length, showsWithDescription: shows.filter((s) => s.description).length,
+    showsWithBandLink: shows.filter((s) => s.actUrl).length,
   };
 }

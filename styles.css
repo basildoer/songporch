@@ -344,3 +344,7 @@ main {
 .city-note{opacity:.75}
 
 .share-btn{display:inline-flex;align-items:center;gap:6px}
+
+.modal .detail-report { margin-top: 10px; font-size: 0.9em; }
+.modal .detail-report a { color: var(--muted, inherit); }
+.site-footer a { color: var(--accent); }

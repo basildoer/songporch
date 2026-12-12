@@ -113,6 +113,7 @@ function normalizeShow(s) {
     description: cleanDescription(s.description, s.act),
     descriptionSourceUrl: cleanDescription(s.description, s.act)
       ? (s.descriptionSourceUrl || s.url || null) : null,
+    actUrl: s.actUrl || null,
   };
 }
 

@@ -2,8 +2,12 @@
 /**
  * Standalone band-description backfill for Songporch.
  *
- * Order: venue event pages first, then Wikipedia, then MusicBrainz
- * (strict matching; ambiguous matches rejected). Results are cached in
+ * Description order: venue event pages first, then Wikipedia, then
+ * MusicBrainz (strict matching; ambiguous matches rejected), with
+ * the act's-own-site bio only as a last-resort fill. The same pass
+ * discovers each act's band-website link (venue-page links /
+ * Wikipedia extlinks / MusicBrainz URL relations; social only as
+ * sole official presence) and caches it as entry.actUrl. Results are cached in
  * data/descriptions.json so the daily refresh reuses them and does not
  * re-query. Junk descriptions already on file (ticket boilerplate,
  * act-name repeats, beer releases) are cleared by the quality gate and
@@ -283,10 +287,15 @@ export async function runBackfill(opts = {}) {
     await Promise.all(workers);
   }
 
-  // 2) Wikipedia -> MusicBrainz for the rest.
+  // 2) Wikipedia -> MusicBrainz (+ band link; act-site bio last-resort) for the rest.
   const stats = await backfillDescriptions(shows, cache, {
     limit: opts.limit ?? 500,
     log: opts.log || null,
+    // Checkpoint so a long/throttled run keeps its progress.
+    onCheckpoint: opts.dryRun ? null : async () => {
+      writeJsonAtomic(path.join(dataDir, "shows.json"), shows);
+      writeJsonAtomic(path.join(dataDir, "descriptions.json"), cache);
+    },
   });
 
   const after = descriptionCoverage(shows);

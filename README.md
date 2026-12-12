@@ -51,12 +51,18 @@ A static site plus a scheduled listing refresh:
   refresh is the backstop, and the Refresh button triggers an on-demand
   check. On plain static hosting with no functions, the button re-reads the
   data files and reports freshness instead.
-- Descriptions are automated (Dec 11, 2026 decision): venue event pages
-  first (JSON-LD / og: / meta description or a bio paragraph, extracted
-  at refresh time), then Wikipedia, then MusicBrainz as backfill with
-  strict matching — ambiguous matches are rejected, because a wrong
-  band's bio is worse than none. Every description is stored with its
-  source URL and capped at ~300 characters. A quality gate clears junk
+- Descriptions are automated (Dec 11–12, 2026 decision): venue event
+  pages first (JSON-LD / og: / meta description or a bio paragraph,
+  extracted at refresh time), then Wikipedia, then MusicBrainz as
+  backfill with strict matching — ambiguous matches are rejected,
+  because a wrong band's bio is worse than none — and the act's own
+  site bio only as a last-resort fill. Separately, the detail card
+  shows a "Band's website" link when a reliable official page is
+  discoverable (venue-page link, Wikipedia external link, or
+  MusicBrainz official-homepage/Bandcamp relation — never a guessed
+  domain; social only as the act's sole official presence), cached
+  per act as `actUrl` in `data/descriptions.json`. Every description is stored with its
+  source URL and capped at ~600 characters. A quality gate clears junk
   (ticket boilerplate, act-name repeats, beer releases) instead of
   showing it. Results cache in `data/descriptions.json` (including
   negatives, rechecked after 30 days) so refresh does not re-query.
@@ -327,10 +333,12 @@ Other honest limits:
   null unless a source explicitly states one — same rule as the app.
 - **Descriptions** are filled from a fetched venue event page first
   (JSON-LD / og: / meta description or a scored bio paragraph), then
-  Wikipedia, then MusicBrainz (`refresh/descriptions.mjs`), always with
+  Wikipedia, then MusicBrainz, with the act's-own-site bio only as a
+  last-resort fill; the same pass discovers the band-website link
+  (`refresh/descriptions.mjs`), always with
   the source URL and a quality gate that rejects boilerplate. Venue
   enrichment is capped at 25 fetches per run by default; backfill checks
-  40 acts per full run (8 per serverless chunk), cached in
+  40 acts per full run (4 per serverless chunk), cached in
   `data/descriptions.json`.
 - **A failed Actions run never deletes listings.** Only shows whose date
   is past are dropped. That also means a show that disappears from a

@@ -1277,11 +1277,12 @@ export async function runRefresh(opts = {}) {
   report.enriched = await enrichDescriptions(
     shows, enrichLimit, new Set(selected.map((v) => v.name)), descCache,
   );
-  // Wikipedia -> MusicBrainz backfill for acts still missing one
+  // Wikipedia -> MusicBrainz backfill (+ band-website link discovery,
+  // act-site bio only as last-resort fill) for acts still missing one
   // (strict matching, cached in data/descriptions.json). Bounded per
   // run so serverless chunks stay inside their time limit; the daily
   // full run works through the backlog.
-  const backfillLimit = opts.backfillLimit ?? (chunk ? 8 : 40);
+  const backfillLimit = opts.backfillLimit ?? (chunk ? 4 : 40); // chunk: stay inside serverless time limit
   report.descriptionBackfill = backfillLimit > 0
     ? await backfillDescriptions(shows, descCache, { limit: backfillLimit })
     : null;

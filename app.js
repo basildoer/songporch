@@ -477,9 +477,27 @@
     } else if (venuePageUrl) {
       links += '<a class="detail-cta" href="' + esc(venuePageUrl) + '" target="_blank" rel="noopener">Venue events page</a>';
     }
+    // The band's own page, when a reliable official link is on file
+    // (discovered via the venue page / Wikipedia / MusicBrainz — never
+    // a guessed domain). Label names the destination honestly.
+    if (show.actUrl && show.actUrl !== venuePageUrl) {
+      var actLabel = "Band\u2019s website";
+      if (/bandcamp\.com/i.test(show.actUrl)) actLabel = "Band on Bandcamp";
+      else if (/facebook\.com/i.test(show.actUrl)) actLabel = "Band on Facebook";
+      else if (/instagram\.com/i.test(show.actUrl)) actLabel = "Band on Instagram";
+      else if (/youtube\.com/i.test(show.actUrl)) actLabel = "Band on YouTube";
+      links += '<a href="' + esc(show.actUrl) + '" target="_blank" rel="noopener">' + actLabel + '</a>';
+    }
     links += '<button class="share-btn" type="button" data-share-show-idx="' +
       state.shows.indexOf(show) + '"><svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v13"/><path d="m7 8 5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg> Share this show</button>';
     body += '<p class="detail-links">' + links + "</p>";
+    var reportSubject = "Songporch listing: " + show.act + " at " + show.venue + " " + show.date;
+    var reportBody = "Hi Songporch,\n\nAbout this listing (" + show.act + " at " + show.venue + ", " +
+      fmtDateLong(show.date) + (show.time ? " at " + show.time : "") + "):\n\n" +
+      "[What's wrong or missing? Wrong time/date, cancelled, missing description or band link…]\n";
+    body += '<p class="detail-report"><a href="mailto:hello@songporch.app?subject=' +
+      encodeURIComponent(reportSubject) + "&body=" + encodeURIComponent(reportBody) +
+      '">Report this listing</a></p>';
     $("modalBody").innerHTML = body;
     $("modalOverlay").hidden = false;
     $("modalClose").focus();
