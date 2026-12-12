@@ -1868,7 +1868,7 @@
       "actUrl": "https://www.facebook.com/ilukamusic",
       "actUrlCheckedAt": "2026-12-12T12:32:22.530Z",
       "extractorVersion": 4,
-      "checkedAt": "2026-12-12T15:05:41.689Z"
+      "checkedAt": "2026-12-12T15:06:44.226Z"
     },
     "daily bread with vincent antone rsrch chmcls sold out": {
       "act": "Daily Bread with Vincent Antone, rsrch chmcls - SOLD OUT",
@@ -4269,9 +4269,9 @@
       "status": "none",
       "note": "not a single identifiable act",
       "actUrl": null,
-      "actUrlCheckedAt": "2026-12-12T15:05:35.219Z",
+      "actUrlCheckedAt": "2026-12-12T15:06:37.875Z",
       "extractorVersion": 4,
-      "checkedAt": "2026-12-12T15:05:35.219Z"
+      "checkedAt": "2026-12-12T15:06:37.875Z"
     },
     "homemade spaceship peel after show": {
       "act": "Homemade Spaceship (Peel After Show)",
@@ -5504,26 +5504,38 @@
       "extractorVersion": 4,
       "checkedAt": "2026-12-12T14:13:06.474Z"
     },
+    "marc maron": {
+      "act": "Marc Maron",
+      "status": "found",
+      "description": "More recently, Maron reprised his role in the animated feature “THE BAD GUYS 2”, and played opposite Jeremy Allen White and Jeremy Strong in 20th Century Studios’ Bruce Springsteen biopic, “DELIVER ME FROM NOWHERE”. “ARE WE GOOD? ”, a documentary chronicling his career and journey of overcoming grief and loss, premiered at SXSW and screened at Tribeca, ahead of a theatrical release. In the pipeline, he has “IN MEMORIAM”, an indie comedy film that he produced and stars in alongside Sharon Stone, Lily Gladstone, Alan Ruck, Judy Greer, and Justin Long.",
+      "sourceUrl": "https://theorangepeel.net/event/marc-maron/the-orange-peel/asheville-north-carolina/",
+      "source": "venue",
+      "extractorVersion": 4,
+      "checkedAt": "2026-12-12T15:06:32.717Z"
+    },
     "channel the holidays 5k 1 mile and kids run": {
       "act": "Channel the Holidays 5K, 1 Mile & Kids Run",
-      "status": "deferred",
-      "deferredAt": "2026-12-12T15:05:32.743Z"
+      "status": "none",
+      "actUrl": null,
+      "actUrlCheckedAt": "2026-12-12T15:06:33.631Z",
+      "extractorVersion": 4,
+      "checkedAt": "2026-12-12T15:06:33.631Z"
     },
     "j dose lp release listening party": {
       "act": "J. Dose LP Release Listening Party",
       "status": "none",
       "actUrl": null,
-      "actUrlCheckedAt": "2026-12-12T15:05:33.103Z",
+      "actUrlCheckedAt": "2026-12-12T15:06:35.683Z",
       "extractorVersion": 4,
-      "checkedAt": "2026-12-12T15:05:33.103Z"
+      "checkedAt": "2026-12-12T15:06:35.683Z"
     },
     "atsuko okatsuka the big bowl tour with roman fraden sold out": {
       "act": "Atsuko Okatsuka: The Big Bowl Tour with Roman Fraden - SOLD OUT",
       "status": "none",
       "actUrl": null,
-      "actUrlCheckedAt": "2026-12-12T15:05:35.219Z",
+      "actUrlCheckedAt": "2026-12-12T15:06:37.875Z",
       "extractorVersion": 4,
-      "checkedAt": "2026-12-12T15:05:35.219Z"
+      "checkedAt": "2026-12-12T15:06:37.875Z"
     }
   }
 }
