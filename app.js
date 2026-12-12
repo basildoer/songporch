@@ -27,6 +27,23 @@
   var POLL_MS = 15000;
   var POLL_MAX = 20;
   var SHARE_URL = "https://songporch.app";
+  var SHARE_TAGGED_URL = SHARE_URL + "/?utm_source=songporch&utm_medium=share";
+  var CALENDAR_TAGGED_URL = SHARE_URL + "/?utm_source=songporch&utm_medium=calendar";
+
+  // Anonymous, cookieless usage stats (Umami). Guarded: if the script is
+  // blocked or hasn't loaded, tracking is a silent no-op. Properties stay
+  // low-cardinality — city and venue only, never act names.
+  function track(name, props) {
+    try {
+      if (window.umami && typeof window.umami.track === "function") {
+        window.umami.track(name, props || {});
+      }
+    } catch (e) { /* analytics must never break the app */ }
+  }
+  function trackAttr(eventName, city, venue) {
+    return ' data-track="' + eventName + '" data-track-city="' + esc(city) +
+      '" data-track-venue="' + esc(venue) + '"';
+  }
 
   // Favorite venues persist on the device, no account needed.
   function loadFavorites() {
@@ -162,6 +179,7 @@
     if (i === -1) state.favorites.push(key);
     else state.favorites.splice(i, 1);
     saveFavorites(state.favorites);
+    track("favorite_toggle", { city: city, venue: name, action: i === -1 ? "add" : "remove" });
   }
 
   // Star button for a venue: filled when favorited, outline otherwise.
@@ -325,7 +343,7 @@
       var badge = v.kind === "brewery" ? "Brewery" : "Venue";
       var venuePageUrl = v.events_url || v.venue_url;
       var link = venuePageUrl
-        ? '<p class="venue-links"><a href="' + esc(venuePageUrl) + '" target="_blank" rel="noopener">Venue events page</a></p>'
+        ? '<p class="venue-links"><a href="' + esc(venuePageUrl) + '" target="_blank" rel="noopener"' + trackAttr("venue_click", venueCity(v), v.name) + '>Venue events page</a></p>'
         : '<p class="venue-links">No events page on file.</p>';
       return '<article class="venue-card">' +
         "<h3>" + favBtnHTML(venueCity(v), v.name) + esc(v.name) + '<span class="kind-badge">' + badge + "</span></h3>" +
@@ -404,21 +422,22 @@
   // Web Share API where available (most phones), copy-to-clipboard
   // fallback everywhere else. A cancelled share sheet is not an error.
   function shareContent(content, btn) {
-    var payload = { title: content.title, text: content.text, url: SHARE_URL };
+    track("share_click", content.trackProps || { city: state.city });
+    var payload = { title: content.title, text: content.text, url: SHARE_TAGGED_URL };
     if (navigator.share && (!navigator.canShare || navigator.canShare(payload))) {
       return navigator.share(payload).catch(function (err) {
         if (err && err.name === "AbortError") return;
-        return copyText(content.text + "\n" + SHARE_URL).then(function () {
+        return copyText(content.text + "\n" + SHARE_TAGGED_URL).then(function () {
           flashButton(btn, "Copied!");
           updateStatus("Share text copied — paste it anywhere.");
         });
       });
     }
-    return copyText(content.text + "\n" + SHARE_URL).then(function () {
+    return copyText(content.text + "\n" + SHARE_TAGGED_URL).then(function () {
       flashButton(btn, "Copied!");
       updateStatus("Share text copied — paste it anywhere.");
     }).catch(function () {
-      updateStatus("Couldn't copy. The link is " + SHARE_URL);
+      updateStatus("Couldn't copy. The link is " + SHARE_TAGGED_URL);
     });
   }
 
@@ -428,7 +447,8 @@
       : state.view === "tonight" ? "tonight" : "coming up";
     return {
       title: "Songporch — Live Music Tonight in " + cityLabel(),
-      text: "Songporch: live music in " + cityLabel() + " " + when + " — every venue and brewery in one list:"
+      text: "Songporch: live music in " + cityLabel() + " " + when + " — every venue and brewery in one list:",
+      trackProps: { city: state.city }
     };
   }
 
@@ -436,7 +456,8 @@
     return {
       title: show.act + " — Songporch",
       text: show.act + " at " + show.venue + ", " + fmtDateLong(show.date) +
-        (show.time ? " at " + show.time : "") + ". Found via Songporch:"
+        (show.time ? " at " + show.time : "") + ". Found via Songporch:",
+      trackProps: { city: showCity(show), venue: show.venue }
     };
   }
 
@@ -491,12 +512,12 @@
     if (show.url) lines.push("Tickets/details: " + show.url);
     else if (venuePageUrl) lines.push("Venue page: " + venuePageUrl);
     var cityName = (CITIES[showCity(show)] || {}).label || "Charlotte";
-    lines.push("Found via Songporch \u2014 live music tonight in " + cityName + ": " + SHARE_URL);
+    lines.push("Found via Songporch \u2014 live music tonight in " + cityName + ": " + CALENDAR_TAGGED_URL);
     var ev = {
       title: show.act + " at " + show.venue,
       location: show.venue + (v.address ? ", " + v.address : ""),
       details: lines.join("\n"),
-      url: show.url || venuePageUrl || SHARE_URL,
+      url: show.url || venuePageUrl || CALENDAR_TAGGED_URL,
       allDay: startMin === null
     };
     if (ev.allDay) {
@@ -637,7 +658,7 @@
       }
     } else if (venuePageUrl) {
       body += '<p class="detail-desc missing">No description found for this act yet — the listing didn\u2019t include one, and no reliable bio turned up. <a href="' +
-        esc(venuePageUrl) + '" target="_blank" rel="noopener">Check the venue\u2019s page for details</a>.</p>';
+        esc(venuePageUrl) + '" target="_blank" rel="noopener"' + trackAttr("venue_click", showCity(show), show.venue) + '>Check the venue\u2019s page for details</a>.</p>';
     } else {
       body += '<p class="detail-desc missing">No description found for this act yet — the listing didn\u2019t include one, and no reliable bio turned up.</p>';
     }
@@ -646,10 +667,10 @@
     // unnamed series nights), the venue's page is the button instead.
     var links = "";
     if (show.url && show.url !== venuePageUrl) {
-      links += '<a class="detail-cta" href="' + esc(show.url) + '" target="_blank" rel="noopener">Get tickets</a>';
-      if (venuePageUrl) links += '<a href="' + esc(venuePageUrl) + '" target="_blank" rel="noopener">Venue events page</a>';
+      links += '<a class="detail-cta" href="' + esc(show.url) + '" target="_blank" rel="noopener"' + trackAttr("ticket_click", showCity(show), show.venue) + '>Get tickets</a>';
+      if (venuePageUrl) links += '<a href="' + esc(venuePageUrl) + '" target="_blank" rel="noopener"' + trackAttr("venue_click", showCity(show), show.venue) + '>Venue events page</a>';
     } else if (venuePageUrl) {
-      links += '<a class="detail-cta" href="' + esc(venuePageUrl) + '" target="_blank" rel="noopener">Venue events page</a>';
+      links += '<a class="detail-cta" href="' + esc(venuePageUrl) + '" target="_blank" rel="noopener"' + trackAttr("venue_click", showCity(show), show.venue) + '>Venue events page</a>';
     }
     // The band's own page, when a reliable official link is on file
     // (discovered via the venue page / Wikipedia / MusicBrainz — never
@@ -660,12 +681,13 @@
       else if (/facebook\.com/i.test(show.actUrl)) actLabel = "Band on Facebook";
       else if (/instagram\.com/i.test(show.actUrl)) actLabel = "Band on Instagram";
       else if (/youtube\.com/i.test(show.actUrl)) actLabel = "Band on YouTube";
-      links += '<a href="' + esc(show.actUrl) + '" target="_blank" rel="noopener">' + actLabel + '</a>';
+      links += '<a href="' + esc(show.actUrl) + '" target="_blank" rel="noopener"' + trackAttr("band_click", showCity(show), show.venue) + '>' + actLabel + '</a>';
     }
     links += '<button class="share-btn" type="button" data-share-show-idx="' +
       state.shows.indexOf(show) + '"><svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v13"/><path d="m7 8 5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg> Share this show</button>';
     body += '<p class="detail-links">' + links + "</p>";
-    body += '<p class="detail-calendar">Add to calendar: <a href="' +
+    body += '<p class="detail-calendar">Add to calendar: <a class="google-cal-btn" data-cal-show-idx="' +
+      state.shows.indexOf(show) + '" href="' +
       esc(googleCalendarUrl(show)) + '" target="_blank" rel="noopener">Google Calendar</a>' +
       ' · <button class="ics-btn" type="button" data-ics-show-idx="' +
       state.shows.indexOf(show) + '">Apple / Outlook (.ics)</button></p>';
@@ -806,15 +828,24 @@
   venuesEl.addEventListener("click", function (e) {
     var fav = e.target.closest ? e.target.closest(".fav-btn") : null;
     if (!fav) return;
-    toggleFavorite(fav.getAttribute("data-fav-venue"));
+    toggleFavorite(fav.getAttribute("data-fav-city") || state.city, fav.getAttribute("data-fav-venue"));
     render();
   });
 
   $("modalBody").addEventListener("click", function (e) {
+    var gcal = e.target.closest ? e.target.closest(".google-cal-btn") : null;
+    if (gcal) {
+      var gShow = state.shows[parseInt(gcal.getAttribute("data-cal-show-idx"), 10)];
+      if (gShow) track("calendar_add", { type: "google", city: showCity(gShow), venue: gShow.venue });
+      return; // let the link open normally
+    }
     var ics = e.target.closest ? e.target.closest(".ics-btn") : null;
     if (ics) {
       var icsShow = state.shows[parseInt(ics.getAttribute("data-ics-show-idx"), 10)];
-      if (icsShow) downloadIcs(icsShow);
+      if (icsShow) {
+        track("calendar_add", { type: "ics", city: showCity(icsShow), venue: icsShow.venue });
+        downloadIcs(icsShow);
+      }
       return;
     }
     var share = e.target.closest ? e.target.closest(".share-btn") : null;
@@ -841,6 +872,16 @@
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && !$("modalOverlay").hidden) closeDetail();
+  });
+
+  // Outbound ticket/venue/band clicks (detail card + venue directory).
+  document.addEventListener("click", function (e) {
+    var el = e.target.closest ? e.target.closest("[data-track]") : null;
+    if (!el) return;
+    track(el.getAttribute("data-track"), {
+      city: el.getAttribute("data-track-city") || state.city,
+      venue: el.getAttribute("data-track-venue") || ""
+    });
   });
 
   $("refreshBtn").addEventListener("click", function () { triggerRefresh(true); });
@@ -872,6 +913,7 @@
       if (!CITIES[e.target.value]) return;
       state.city = e.target.value;
       try { localStorage.setItem(CITY_KEY, state.city); } catch (err) { /* best-effort */ }
+      track("city_switch", { city: state.city });
       applyCityChrome();
       render();
     });
