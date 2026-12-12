@@ -291,8 +291,37 @@ main {
 .modal .detail-desc.missing a { color: var(--accent); }
 .modal .detail-source { font-size: 0.85rem; color: var(--muted); }
 .modal .detail-source a { color: var(--accent); }
-.modal .detail-links { margin-top: 14px; }
-.modal .detail-links a { color: var(--accent); margin-right: 14px; }
+/* Card actions: one tidy row of uniform buttons that wraps whole
+   buttons to the next line on narrow screens — never splits a label
+   like "Band's website" across lines. */
+.modal .detail-links {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: stretch;
+}
+.modal .detail-links a,
+.modal .detail-links .share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-height: 42px;
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.modal .detail-links a:hover,
+.modal .detail-links .share-btn:hover { background: var(--accent-soft); }
 
 /* Favorite star: outline until favorited, gold once it is. */
 .fav-btn {
@@ -307,32 +336,15 @@ main {
 }
 .fav-btn.is-fav { color: #d9a521; }
 
-/* Ticket link as a real button so it can't be missed. */
+/* Ticket link as the filled primary button so it can't be missed;
+   venue/band/share stay outlined secondaries at the same size. */
 .modal .detail-links a.detail-cta {
-  display: inline-block;
   background: var(--accent);
+  border-color: var(--accent);
   color: #fff;
-  padding: 10px 18px;
-  border-radius: 8px;
-  text-decoration: none;
-  font-weight: 600;
-  margin-right: 14px;
 }
-
-/* Share button on the detail card: secondary to Get tickets. */
-.modal .detail-links .share-btn {
-  display: inline-block;
-  background: var(--card);
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  padding: 9px 16px;
-  border-radius: 8px;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  margin-right: 14px;
-}
-.modal .detail-links .share-btn:hover { background: var(--accent-soft); }
+.modal .detail-links a.detail-cta:hover { background: var(--accent); filter: brightness(1.08); }
+.modal .detail-links .share-btn { border-color: var(--accent); }
 
 .brand{display:flex;gap:14px;align-items:center}
 .brand-logo{border-radius:14px;flex:none}
@@ -351,8 +363,15 @@ main {
 
 /* Add-to-calendar row on the detail card: quiet secondary actions. */
 .modal .detail-calendar { margin-top: 12px; font-size: 0.95em; color: var(--muted); }
-.modal .detail-calendar a { color: var(--accent); }
+.modal .detail-calendar a { color: var(--accent); white-space: nowrap; }
 .modal .detail-calendar .ics-btn {
   border: none; background: none; padding: 0; font: inherit;
   color: var(--accent); text-decoration: underline; cursor: pointer;
+  white-space: nowrap;
+}
+.modal .detail-links a:focus-visible,
+.modal .detail-calendar a:focus-visible,
+.modal .detail-calendar .ics-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
