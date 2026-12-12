@@ -45,6 +45,15 @@
       '" data-track-venue="' + esc(venue) + '"';
   }
 
+  // Directions via Google Maps search (name + address): opens the native
+  // maps app on phones, Google Maps on desktop.
+  function directionsLinkHTML(name, address, city) {
+    var query = name + (address ? ", " + address : "");
+    return '<a class="directions-link" href="https://www.google.com/maps/search/?api=1&query=' +
+      encodeURIComponent(query) + '" target="_blank" rel="noopener"' +
+      trackAttr("directions_click", city, name) + '>Directions</a>';
+  }
+
   // Favorite venues persist on the device, no account needed.
   function loadFavorites() {
     try {
@@ -342,9 +351,10 @@
     var html = list.map(function (v) {
       var badge = v.kind === "brewery" ? "Brewery" : "Venue";
       var venuePageUrl = v.events_url || v.venue_url;
-      var link = venuePageUrl
-        ? '<p class="venue-links"><a href="' + esc(venuePageUrl) + '" target="_blank" rel="noopener"' + trackAttr("venue_click", venueCity(v), v.name) + '>Venue events page</a></p>'
-        : '<p class="venue-links">No events page on file.</p>';
+      var link = '<p class="venue-links">' + (venuePageUrl
+        ? '<a href="' + esc(venuePageUrl) + '" target="_blank" rel="noopener"' + trackAttr("venue_click", venueCity(v), v.name) + '>Venue events page</a> · '
+        : 'No events page on file. · ') +
+        directionsLinkHTML(v.name, v.address, venueCity(v)) + '</p>';
       return '<article class="venue-card">' +
         "<h3>" + favBtnHTML(venueCity(v), v.name) + esc(v.name) + '<span class="kind-badge">' + badge + "</span></h3>" +
         '<p class="venue-addr">' + esc(v.address || "") + "</p>" +
@@ -647,7 +657,8 @@
     body += '<p class="detail-when">' + esc(fmtDateLong(show.date)) +
       (show.time ? " · " + esc(show.time) : " · Time not listed") + "</p>";
     body += "<p>" + favBtnHTML(showCity(show), show.venue) + "<strong>" + esc(show.venue) + "</strong>" +
-      (v.address ? "<br>" + esc(v.address) : "") + "</p>";
+      (v.address ? "<br>" + esc(v.address) : "") +
+      "<br>" + directionsLinkHTML(show.venue, v.address, showCity(show)) + "</p>";
     if (show.genre) body += "<p>Genre: <strong>" + esc(show.genre) + "</strong></p>";
     body += "<p>Price: <strong>" + (show.price ? esc(show.price) : "Not listed") + "</strong></p>";
     if (show.description) {

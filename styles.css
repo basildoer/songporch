@@ -231,7 +231,8 @@ main {
 .venue-addr { margin: 2px 0 6px; color: var(--muted); font-size: 0.9rem; }
 .venue-note { margin: 6px 0; font-size: 0.92rem; }
 .venue-links { margin: 8px 0 0; font-size: 0.92rem; }
-.venue-links a { color: var(--accent); }
+.venue-links a { color: var(--accent); white-space: nowrap; }
+.directions-link { color: var(--accent); white-space: nowrap; }
 
 .site-footer {
   max-width: 880px;
