@@ -440,6 +440,180 @@
     };
   }
 
+
+  /* ---------- add to calendar ---------- */
+
+  // Calendar export is generated entirely in the browser: a Google
+  // Calendar template link, and a downloadable .ics for Apple/Outlook.
+  // Listings rarely state an end time, so timed events get a default
+  // two-hour block and the description says so rather than claiming an
+  // exact end. No listed start time means an all-day event that date.
+  var CAL_TZ = "America/New_York";
+
+  function calPad(n) { return (n < 10 ? "0" : "") + n; }
+
+  function calCompactDate(iso) { return iso.replace(/-/g, ""); }
+
+  function calNextDate(iso) { return isoDate(addDays(parseDate(iso), 1)); }
+
+  // Strict "h:mm AM/PM" parse; null when the listing has no usable time.
+  function calStartMinutes(t) {
+    if (!t) return null;
+    var m = String(t).match(/(\d{1,2}):(\d{2})\s*([AP]M)/i);
+    if (!m) return null;
+    var h = parseInt(m[1], 10) % 12;
+    if (/pm/i.test(m[3])) h += 12;
+    return h * 60 + parseInt(m[2], 10);
+  }
+
+  // Wall-clock stamp "YYYYMMDDTHHMMSS" for a date plus minutes into the
+  // day; minutes may roll past midnight into the next date.
+  function calStamp(iso, minutes) {
+    var p = iso.split("-");
+    var d = new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1,
+      parseInt(p[2], 10), 0, minutes, 0));
+    return d.getUTCFullYear() + calPad(d.getUTCMonth() + 1) + calPad(d.getUTCDate()) +
+      "T" + calPad(d.getUTCHours()) + calPad(d.getUTCMinutes()) + "00";
+  }
+
+  function calendarEvent(show) {
+    var v = venueFor(showCity(show), show.venue) || {};
+    var venuePageUrl = v.events_url || v.venue_url || show.url || null;
+    var startMin = calStartMinutes(show.time);
+    var lines = [];
+    if (show.genre) lines.push("Genre: " + show.genre);
+    lines.push("Price: " + (show.price || "Not listed"));
+    if (startMin === null) {
+      lines.push("Start time not listed — check the venue page before heading out.");
+    } else {
+      lines.push("End time not listed; this calendar block defaults to 2 hours.");
+    }
+    if (show.url) lines.push("Tickets/details: " + show.url);
+    else if (venuePageUrl) lines.push("Venue page: " + venuePageUrl);
+    var cityName = (CITIES[showCity(show)] || {}).label || "Charlotte";
+    lines.push("Found via Songporch \u2014 live music tonight in " + cityName + ": " + SHARE_URL);
+    var ev = {
+      title: show.act + " at " + show.venue,
+      location: show.venue + (v.address ? ", " + v.address : ""),
+      details: lines.join("\n"),
+      url: show.url || venuePageUrl || SHARE_URL,
+      allDay: startMin === null
+    };
+    if (ev.allDay) {
+      ev.start = calCompactDate(show.date);
+      ev.end = calCompactDate(calNextDate(show.date));
+    } else {
+      ev.start = calStamp(show.date, startMin);
+      ev.end = calStamp(show.date, startMin + 120);
+    }
+    return ev;
+  }
+
+  function googleCalendarUrl(show) {
+    var ev = calendarEvent(show);
+    return "https://calendar.google.com/calendar/render?action=TEMPLATE" +
+      "&text=" + encodeURIComponent(ev.title) +
+      "&dates=" + ev.start + "/" + ev.end +
+      "&ctz=" + encodeURIComponent(CAL_TZ) +
+      "&details=" + encodeURIComponent(ev.details) +
+      "&location=" + encodeURIComponent(ev.location);
+  }
+
+  function icsEscape(text) {
+    return String(text).replace(/\\/g, "\\\\").replace(/;/g, "\\;")
+      .replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  }
+
+  // RFC 5545 line folding: no physical line over 75 octets, continuation
+  // lines start with a single space.
+  function icsFold(line) {
+    var enc = new TextEncoder();
+    if (enc.encode(line).length <= 75) return line;
+    var out = [], cur = "", curBytes = 0, limit = 75;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line[i], n = enc.encode(ch).length;
+      if (curBytes + n > limit) {
+        out.push(cur);
+        cur = " " + ch;
+        curBytes = 1 + n;
+        limit = 75;
+      } else {
+        cur += ch;
+        curBytes += n;
+      }
+    }
+    out.push(cur);
+    return out.join("\r\n");
+  }
+
+  function icsContent(show) {
+    var ev = calendarEvent(show);
+    var now = new Date();
+    var dtstamp = now.getUTCFullYear() + calPad(now.getUTCMonth() + 1) +
+      calPad(now.getUTCDate()) + "T" + calPad(now.getUTCHours()) +
+      calPad(now.getUTCMinutes()) + calPad(now.getUTCSeconds()) + "Z";
+    var uid = (show.act + "-" + show.venue + "-" + show.date + "-" +
+      (show.time || "allday")).toLowerCase().replace(/[^a-z0-9]+/g, "-") +
+      "@songporch.app";
+    var lines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//Songporch//Live Music Tonight//EN",
+      "CALSCALE:GREGORIAN",
+      "METHOD:PUBLISH"
+    ];
+    if (!ev.allDay) {
+      lines.push(
+        "BEGIN:VTIMEZONE",
+        "TZID:" + CAL_TZ,
+        "BEGIN:DAYLIGHT",
+        "TZOFFSETFROM:-0500",
+        "TZOFFSETTO:-0400",
+        "TZNAME:EDT",
+        "DTSTART:19700308T020000",
+        "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU",
+        "END:DAYLIGHT",
+        "BEGIN:STANDARD",
+        "TZOFFSETFROM:-0400",
+        "TZOFFSETTO:-0500",
+        "TZNAME:EST",
+        "DTSTART:19701101T020000",
+        "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU",
+        "END:STANDARD",
+        "END:VTIMEZONE"
+      );
+    }
+    lines.push("BEGIN:VEVENT", "UID:" + uid, "DTSTAMP:" + dtstamp);
+    if (ev.allDay) {
+      lines.push("DTSTART;VALUE=DATE:" + ev.start, "DTEND;VALUE=DATE:" + ev.end);
+    } else {
+      lines.push("DTSTART;TZID=" + CAL_TZ + ":" + ev.start,
+        "DTEND;TZID=" + CAL_TZ + ":" + ev.end);
+    }
+    lines.push(
+      "SUMMARY:" + icsEscape(ev.title),
+      "LOCATION:" + icsEscape(ev.location),
+      "DESCRIPTION:" + icsEscape(ev.details),
+      "URL:" + ev.url,
+      "END:VEVENT",
+      "END:VCALENDAR"
+    );
+    return lines.map(icsFold).join("\r\n") + "\r\n";
+  }
+
+  function downloadIcs(show) {
+    var blob = new Blob([icsContent(show)], { type: "text/calendar;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = (show.act + " at " + show.venue).toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") + ".ics";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
   /* ---------- detail card ---------- */
 
   function openDetail(show) {
@@ -491,6 +665,10 @@
     links += '<button class="share-btn" type="button" data-share-show-idx="' +
       state.shows.indexOf(show) + '"><svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v13"/><path d="m7 8 5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg> Share this show</button>';
     body += '<p class="detail-links">' + links + "</p>";
+    body += '<p class="detail-calendar">Add to calendar: <a href="' +
+      esc(googleCalendarUrl(show)) + '" target="_blank" rel="noopener">Google Calendar</a>' +
+      ' · <button class="ics-btn" type="button" data-ics-show-idx="' +
+      state.shows.indexOf(show) + '">Apple / Outlook (.ics)</button></p>';
     var reportSubject = "Songporch listing: " + show.act + " at " + show.venue + " " + show.date;
     var reportBody = "Hi Songporch,\n\nAbout this listing (" + show.act + " at " + show.venue + ", " +
       fmtDateLong(show.date) + (show.time ? " at " + show.time : "") + "):\n\n" +
@@ -633,6 +811,12 @@
   });
 
   $("modalBody").addEventListener("click", function (e) {
+    var ics = e.target.closest ? e.target.closest(".ics-btn") : null;
+    if (ics) {
+      var icsShow = state.shows[parseInt(ics.getAttribute("data-ics-show-idx"), 10)];
+      if (icsShow) downloadIcs(icsShow);
+      return;
+    }
     var share = e.target.closest ? e.target.closest(".share-btn") : null;
     if (share) {
       var show = state.shows[parseInt(share.getAttribute("data-share-show-idx"), 10)];
@@ -709,6 +893,9 @@
     shareContent: shareContent,
     appShareContent: appShareContent,
     showShareContent: showShareContent,
+    calendarEvent: calendarEvent,
+    googleCalendarUrl: googleCalendarUrl,
+    icsContent: icsContent,
     SHARE_URL: SHARE_URL,
     setCity: function (c) {
       if (!CITIES[c]) return;

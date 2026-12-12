@@ -348,3 +348,11 @@ main {
 .modal .detail-report { margin-top: 10px; font-size: 0.9em; }
 .modal .detail-report a { color: var(--muted, inherit); }
 .site-footer a { color: var(--accent); }
+
+/* Add-to-calendar row on the detail card: quiet secondary actions. */
+.modal .detail-calendar { margin-top: 12px; font-size: 0.95em; color: var(--muted); }
+.modal .detail-calendar a { color: var(--accent); }
+.modal .detail-calendar .ics-btn {
+  border: none; background: none; padding: 0; font: inherit;
+  color: var(--accent); text-decoration: underline; cursor: pointer;
+}
