@@ -22,7 +22,8 @@
     "price": null,
     "url": "https://whitewater.org/event/channel-the-holidays-5k-1-mile-kids-run/",
     "description": null,
-    "descriptionSourceUrl": null
+    "descriptionSourceUrl": null,
+    "actUrl": null
   },
   {
     "act": "Jazz Brunch",
@@ -5400,8 +5401,8 @@
     "genre": null,
     "price": null,
     "url": "https://theorangepeel.net/event/marc-maron/the-orange-peel/asheville-north-carolina/",
-    "description": null,
-    "descriptionSourceUrl": null
+    "description": "More recently, Maron reprised his role in the animated feature “THE BAD GUYS 2”, and played opposite Jeremy Allen White and Jeremy Strong in 20th Century Studios’ Bruce Springsteen biopic, “DELIVER ME FROM NOWHERE”. “ARE WE GOOD? ”, a documentary chronicling his career and journey of overcoming grief and loss, premiered at SXSW and screened at Tribeca, ahead of a theatrical release. In the pipeline, he has “IN MEMORIAM”, an indie comedy film that he produced and stars in alongside Sharon Stone, Lily Gladstone, Alan Ruck, Judy Greer, and Justin Long.",
+    "descriptionSourceUrl": "https://theorangepeel.net/event/marc-maron/the-orange-peel/asheville-north-carolina/"
   },
   {
     "act": "Marc Maron",
@@ -5412,8 +5413,8 @@
     "genre": null,
     "price": null,
     "url": "https://theorangepeel.net/event/marc-maron/the-orange-peel/asheville-north-carolina/",
-    "description": null,
-    "descriptionSourceUrl": null
+    "description": "More recently, Maron reprised his role in the animated feature “THE BAD GUYS 2”, and played opposite Jeremy Allen White and Jeremy Strong in 20th Century Studios’ Bruce Springsteen biopic, “DELIVER ME FROM NOWHERE”. “ARE WE GOOD? ”, a documentary chronicling his career and journey of overcoming grief and loss, premiered at SXSW and screened at Tribeca, ahead of a theatrical release. In the pipeline, he has “IN MEMORIAM”, an indie comedy film that he produced and stars in alongside Sharon Stone, Lily Gladstone, Alan Ruck, Judy Greer, and Justin Long.",
+    "descriptionSourceUrl": "https://theorangepeel.net/event/marc-maron/the-orange-peel/asheville-north-carolina/"
   },
   {
     "act": "BOY A/C",
