@@ -436,7 +436,7 @@
     return {
       title: show.act + " — Songporch",
       text: show.act + " at " + show.venue + ", " + fmtDateLong(show.date) +
-        (show.time ? " at " + show.time : "") + ". Details:"
+        (show.time ? " at " + show.time : "") + ". Found via Songporch:"
     };
   }
 
