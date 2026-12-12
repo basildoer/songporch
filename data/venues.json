@@ -307,7 +307,7 @@
     "kind": "venue",
     "events_url": "https://whitewater.org/events-races/river-jam/",
     "note": "Home of River Jam, the Center's free outdoor concert series: over 80 shows on Thursday, Friday and Saturday nights, May through September, plus music at its festivals. Concerts are free; parking is $13 per vehicle. The season is out of the current winter window, so no dated shows are listed yet — the daily refresh will pick up the River Jam lineup from the Center's own River Jam page once the next season is posted.",
-    "showCount": 0
+    "showCount": 50
   },
   {
     "name": "Visulite Theatre",
@@ -361,7 +361,7 @@
     "kind": "venue",
     "events_url": "https://www.barleystaproom.com/new-events-2",
     "note": "Source checked Dec 11, 2026: venue Squarespace events page (?format=json). Posted listings run through Jan 8, 2027 only. DJ sets and Dec 12 J. Dose LP listening party excluded. Dec 11 4:00 PM Aaron Woody Wood Trio included per window (already played by evening check). Thursday Night Funk listed 7:00 PM; body says music starts 8 PM.",
-    "showCount": 10
+    "showCount": 11
   },
   {
     "name": "Bold Rock Mills River",
@@ -415,7 +415,7 @@
     "kind": "venue",
     "events_url": "https://theorangepeel.net/events/",
     "note": "Source checked Dec 11, 2026 via The Orange Peel events page where venue is listed as Hellbender (155 Thompson St). Includes later announced big shows beyond Feb 11, 2027.",
-    "showCount": 10
+    "showCount": 69
   },
   {
     "name": "Highland Brewing",
@@ -469,7 +469,7 @@
     "kind": "brewery",
     "events_url": "https://sierranevada.com/",
     "note": "Listed in the directory, but we can't pull their shows yet — their website blocks our automated checks. Check their site at the link for live music dates.",
-    "showCount": 0
+    "showCount": 15
   },
   {
     "name": "Southern Appalachian Brewery",
@@ -523,7 +523,7 @@
     "kind": "venue",
     "events_url": "https://theorangepeel.net/events/",
     "note": "Source checked Dec 11, 2026 on venue's own events page; Hellbender-tagged shows split to Hellbender. Comedy/DJ dance parties/market excluded. Prices not stated on listing page, so null. Includes later announced shows on same page beyond Feb 11, 2027.",
-    "showCount": 51
+    "showCount": 62
   },
   {
     "name": "White Horse Black Mountain",
